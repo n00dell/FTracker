@@ -603,3 +603,37 @@ TEST_CASE("colours tell entries apart") {
     CHECK(text.find("\x1b[31m") != std::string::npos);
     CHECK(table.render(false).find('\x1b') == std::string::npos);
 }
+
+TEST_CASE("buying an estimated goal records the real price, however you pay") {
+    // --price given up front, paid from earned: the one-off on the day is the real price
+    Session a;
+    a.app.completeSetup({.mode = pesa::IncomeMode::Irregular, .startingBalance = 100000}, pesa::Date::today());
+    CHECK(a.run("goal add 85,000 PC build --estimate") == 0);
+    CHECK(a.run("goal buy 1 --how earned --price 91,500") == 0);
+    CHECK(a.app.goals().list(true)[0].paidAmount == 91500);
+    CHECK(a.app.goals().list(true)[0].amount == 85000);   // the estimate is kept for comparison
+    CHECK(a.app.days().view(pesa::Date::today()).entries[0].amount == 91500);
+    CHECK(contains(a.output(), "for KES 91,500 (estimated 85,000)"));
+
+    // asked, and answered: paid from savings
+    Session b("91,500\n");
+    b.app.completeSetup({.mode = pesa::IncomeMode::Irregular}, pesa::Date::today());
+    b.app.savings().add(pesa::Date::today(), b.app.savings().mainPot(), 100000, "Gift");
+    CHECK(b.run("goal add 85,000 PC build --estimate") == 0);
+    CHECK(b.run("goal buy 1 --how savings") == 0);
+    CHECK(b.app.savings().total() == 100000 - 91500);
+
+    // Enter keeps the estimate
+    Session c("\n");
+    c.app.completeSetup({.mode = pesa::IncomeMode::Irregular, .startingBalance = 100000}, pesa::Date::today());
+    CHECK(c.run("goal add 85,000 PC build --estimate") == 0);
+    CHECK(c.run("goal buy 1 --how earned") == 0);
+    CHECK(c.app.goals().list(true)[0].paidAmount == 85000);
+
+    // an exact goal never asks: --price is still honoured if you give it
+    Session d;
+    d.app.completeSetup({.mode = pesa::IncomeMode::Irregular, .startingBalance = 100000}, pesa::Date::today());
+    CHECK(d.run("goal add 6,500 Curtains") == 0);
+    CHECK(d.run("goal buy 1 --how earned --price 6,000") == 0);
+    CHECK(d.app.goals().list(true)[0].paidAmount == 6000);
+}

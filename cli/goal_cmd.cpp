@@ -164,23 +164,29 @@ int runGoal(Context& ctx, const Args& args) {
                    : choice == 1 ? pesa::BuyMethod::MoveToEarned : pesa::BuyMethod::FromEarned;
         }
 
+        // The price actually paid. A gift pays nothing. An estimated goal always asks for the real
+        // price, whichever way you pay; --price answers the question up front.
+        std::optional<pesa::Money> price;
+        if (!goal->donated) {
+            if (priceText) price = parseAmount(*priceText);
+            else if (goal->isEstimate) price = io.askAmount("Actual price (KES)", goal->amount);   // Enter keeps the estimate
+        }
+        const pesa::Money cost = price.value_or(goal->amount);
+
         if (!goal->donated && method != pesa::BuyMethod::FromEarned) {   // warn first; nothing is blocked
             const auto info = ctx.app.savings().findPot(pot.value_or(ctx.app.savings().mainPot()));
             if (info && info->kind == pesa::PotKind::Locked) {
                 io.out() << "Note: '" << info->name << "' is a locked pot. Taking money out early may cost you.\n";
             }
-            std::optional<pesa::Money> price;
-            if (priceText) price = parseAmount(*priceText);
-            else if (goal->isEstimate && !goal->donated) {
-                price = io.askAmount("Actual price (KES)", goal->amount);   // Enter keeps the estimate
-            }
-            const pesa::Money cost = price.value_or(goal->amount);
-            if (info && info->balance < goal->amount) {
+            if (info && info->balance < cost) {
                 io.out() << "Note: '" << info->name << "' only has " << formatMoney(info->balance) << ".\n";
             }
         }
-        goals.buy(id, method, today, pot);
-        io.out() << "Marked '" << goal->name << "' as bought.\n";
+        goals.buy(id, method, today, pot, price);
+        io.out() << "Marked '" << goal->name << "' as bought"
+                 << (goal->donated ? std::string() : " for KES " + formatMoney(cost))
+                 << (goal->isEstimate && !goal->donated ? " (estimated " + formatMoney(goal->amount) + ")" : std::string())
+                 << ".\n";
         autoCoverAfterChange(ctx);
         return 0;
     }
