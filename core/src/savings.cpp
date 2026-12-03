@@ -33,6 +33,8 @@ namespace pesa {
             case LedgerKind::MovedToEarned: return "Moved to earned";
             case LedgerKind::ExpenseCover: return "Expense cover";
             case LedgerKind::GoalPurchase:    return "Goal purchase";
+            case LedgerKind::DebtOut: return "Debt out";
+            case LedgerKind::DebtIn: return "Debt in";
         }
         return "";
     }

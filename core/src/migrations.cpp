@@ -436,6 +436,44 @@ Migration{13, R"sql(
         ALTER TABLE goals ADD COLUMN is_estimate INTEGER NOT NULL DEFAULT 0 CHECK (is_estimate IN (0, 1));
         ALTER TABLE goals ADD COLUMN paid_amount INTEGER CHECK (paid_amount IS NULL OR paid_amount > 0);
     )sql"},
+            // Debts: money people owe you (direction 0) and money you owe (direction 1).
+            //  - paid_amount only grows when money really moves; the balance left is total - paid.
+            //  - frequency uses the same codes as income sources (0 one-off ... 4 yearly); 1 (with pay) is refused by the code.
+            //  - default_pot_id: where payments go when you do not say; NULL = earned.
+            //  - status: 0 active, 1 settled. A settled debt stays in the file as history.
+            //  - debt_payments is the history: one row per payment, with the pot it touched (NULL = earned).
+            Migration{14, R"sql(
+        CREATE TABLE debts (
+            id             INTEGER PRIMARY KEY,
+            direction      INTEGER NOT NULL CHECK (direction IN (0, 1)),
+            who            TEXT    NOT NULL COLLATE NOCASE,
+            total_amount   INTEGER NOT NULL CHECK (total_amount > 0),
+            paid_amount    INTEGER NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+            usual_payment  INTEGER CHECK (usual_payment IS NULL OR usual_payment > 0),
+            frequency      INTEGER NOT NULL DEFAULT 0 CHECK (frequency BETWEEN 0 AND 4),
+            next_due       TEXT    CHECK (next_due IS NULL OR
+                                          next_due GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            snoozed_on     TEXT    CHECK (snoozed_on IS NULL OR
+                                          snoozed_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            default_pot_id INTEGER REFERENCES pots(id),
+            status         INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1)),
+            created_on     TEXT    NOT NULL
+                           CHECK (created_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            is_deleted     INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+            CHECK (paid_amount <= total_amount)
+        );
+        CREATE INDEX idx_debts_status ON debts(is_deleted, status);
+
+        CREATE TABLE debt_payments (
+            id      INTEGER PRIMARY KEY,
+            debt_id INTEGER NOT NULL REFERENCES debts(id),
+            date    TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            amount  INTEGER NOT NULL CHECK (amount > 0),
+            pot_id  INTEGER REFERENCES pots(id),
+            note    TEXT    NOT NULL DEFAULT ''
+        );
+        CREATE INDEX idx_debt_payments_debt ON debt_payments(debt_id);
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

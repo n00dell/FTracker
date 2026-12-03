@@ -589,4 +589,50 @@ namespace cli {
         }
         table.print(io);
     }
+    void printDebts(Console &io, const std::vector<pesa::Debt> &debts) {
+    if (debts.empty()) {
+        io.out() << "  No debts. Try: debt add owed 10,000 Joe --lent-now\n";
+        return;
+    }
+    Table table({
+        {"ID", Table::Align::Right}, {"Kind"}, {"Who"}, {"Total", Table::Align::Right},
+        {"Paid", Table::Align::Right}, {"Left", Table::Align::Right}, {"Plan"}, {"Status"}
+    });
+    for (const pesa::Debt &d: debts) {
+        std::string plan = "no plan";
+        if (d.nextDue || d.usualPayment) {
+            plan = pesa::frequencyName(d.frequency);
+            if (d.usualPayment) plan += ", " + formatMoney(*d.usualPayment);
+            if (d.nextDue) plan += ", next " + d.nextDue->toString();
+        }
+        table.addRow({
+                         std::to_string(d.id),
+                         d.direction == pesa::DebtDirection::OwedToYou ? "owed to you" : "you owe",
+                         d.who, formatMoney(d.total), formatMoney(d.paid), formatMoney(d.balanceLeft()),
+                         d.isSettled() ? "-" : plan, d.isSettled() ? "settled" : ""
+                     },
+                     d.isSettled() ? Style::Dim
+                     : d.direction == pesa::DebtDirection::OwedToYou ? Style::Green : Style::Yellow);
+    }
+    table.print(io);
+}
+
+void printDebtPosition(Console &io, const pesa::DebtPosition &p) {
+    if (p.owedToYou == 0 && p.youOwe == 0) return;
+    io.out() << "  Owed to you " << formatMoney(p.owedToYou) << ", you owe " << formatMoney(p.youOwe)
+            << ": net " << (p.net() > 0 ? "+" : "") << formatMoney(p.net())
+            << ". (Information only: it is not counted in earned or savings until money moves.)\n";
+}
+
+void printDebtPayments(Console &io, const std::vector<pesa::DebtPayment> &payments) {
+    if (payments.empty()) {
+        io.out() << "  No payments yet.\n";
+        return;
+    }
+    Table table({{"Date"}, {"Amount", Table::Align::Right}, {"Pot"}, {"Note"}});
+    for (const pesa::DebtPayment &p: payments) {
+        table.addRow({p.date.toString(), formatMoney(p.amount), p.potName, p.note});
+    }
+    table.print(io);
+}
 } // namespace cli

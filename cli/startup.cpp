@@ -122,6 +122,7 @@ void runStartup(Context& ctx, bool interactive) {
             reportGoals(ctx, ctx.app.goals().processDue(today), out);
             reportFunds(ctx, today, out);
             answerDueIncome(ctx, interactive);   // the "did it arrive?" questions (or a reminder line in a script)
+            answerDueDebts(ctx, interactive);
         }
     } catch (const pesa::Error& e) {
         io.err() << "Error: " << e.what() << "\n";

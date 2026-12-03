@@ -10,7 +10,7 @@
 #include <pesa/corrections.h>
 #include <pesa/skips.h>
 #include <pesa/restore_points.h>
-#include <pesa/common.h>
+#include <pesa/debts.h>
 #include <pesa/date.h>
 #include <pesa/days.h>
 #include <pesa/entries.h>
@@ -91,6 +91,8 @@ namespace pesa {
 
         Income&           income();
         const Income&     income() const;
+        Debts&            debts();
+        const Debts&      debts() const;
 
         // The front door for first-run setup: saves the settings AND opens the first period
         // (with the starting balance) in one step. Safe to run again: it never opens a second

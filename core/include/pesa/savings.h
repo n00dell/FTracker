@@ -22,6 +22,8 @@ namespace pesa {
         MovedToEarned = 3,
         ExpenseCover = 4, // an entry paid from savings
         GoalPurchase    = 5,   // a goal bought from savings
+        DebtOut = 6, // money that left a pot for a debt (lent out, or a payment you made)
+        DebtIn = 7, // money that entered a pot from a debt (borrowed, or a repayment you received)
     };
 
     // Named "ledgerKindName", not "toString": doctest calls toString() on values it prints,

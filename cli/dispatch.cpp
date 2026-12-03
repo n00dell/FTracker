@@ -67,6 +67,18 @@ namespace cli {
                 "  fund date <id> <date|none>             set or clear the fund's target date\n"
                 "  fund list\n"
                 "  fund delete <id>\n\n"
+        "Debts  (money people owe you, and money you owe; nothing moves until a payment is recorded)\n"
+"  debt add <owed|owe> <total> <who> [--usual <amt>] [--often once|monthly|3months|yearly] [--next <date>]\n"
+"           [--pot <pot|earned>] [--lent-now | --received-now]\n"
+"                                         owed = someone owes you, owe = you owe someone. --lent-now takes the\n"
+"                                         money out of earned or the pot today, --received-now adds it\n"
+"  debt list [--settled | --all]          debts, with the net position underneath\n"
+"  debt got <id> [<amount>] [--pot <pot|earned>]   they paid you back (default: the usual payment, or what is left)\n"
+"  debt pay <id> [<amount>] [--pot <pot|earned>]   you paid what you owe\n"
+"  debt passthrough <owed-id> <owe-id> <amount> [--route <amt>] [--pot <pot>]\n"
+"                                         they paid you <amount>, and you passed on --route of it (default: as\n"
+"                                         much as the other debt needs); the rest goes to --pot (default earned)\n"
+"  debt due | debt skip <id> | debt later <id> | debt history <id> | debt delete <id>\n\n"
                 "Setup and settings\n"
                 "  setup                                  expected pay and payday (asked on the first run)\n"
                 "  settings                               show them\n"
@@ -119,6 +131,7 @@ namespace cli {
         if (command == "restore") return runRestore(ctx, args);
         if (command == "goal") return runGoal(ctx, args);
         if (command == "fund") return runFund(ctx, args);
+        if (command == "debt") return runDebt(ctx, args);
         if (command == "menu") return runMenu(ctx, args);
         if (command == "help" || command == "?" || command == "--help") {
             printUsage(ctx.io);

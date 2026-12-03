@@ -82,4 +82,7 @@ namespace cli {
     void printFunds(Console& io, const std::vector<pesa::Fund>& funds, const pesa::Date& today);   // replaces the old one
     void printPayHistory(Console& io, const std::vector<pesa::PayRate>& rates);
     void printSources(Console& io, const std::vector<pesa::IncomeSource>& sources, const pesa::Date& today);
+    void printDebts(Console& io, const std::vector<pesa::Debt>& debts);
+    void printDebtPosition(Console& io, const pesa::DebtPosition& position);
+    void printDebtPayments(Console& io, const std::vector<pesa::DebtPayment>& payments);
 } // namespace cli

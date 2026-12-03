@@ -51,6 +51,8 @@ add_library(pesa_core STATIC
         src/goals.cpp
         include/pesa/income.h
         src/income.cpp
+        include/pesa/debts.h
+        src/debts.cpp
 )
 
 # PUBLIC: anything linking pesa_core can #include <pesa/pesa.h>
