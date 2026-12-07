@@ -17,6 +17,7 @@ int runMenu(Context& ctx, const Args& args) {
         {"Add or change an entry",            {"entry"}},
         {"Where I stand (status)",            {"status"}},
         {"I got paid",                        {"paid"}},
+        {"Periods: list, move the start",     {"period"}},
         {"Income: what arrived or is due",    {"income"}},
         {"Savings: pots and balances",        {"savings"}},
         {"Savings: add money",                {"savings", "add"}},

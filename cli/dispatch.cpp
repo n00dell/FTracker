@@ -27,11 +27,13 @@ namespace cli {
                 "  item deactivate <id> | activate <id> | delete <id> | restore <id>\n\n"
                 "Rules  (WHEN items post; the items say what and how much)\n"
                 "  rule add <name> --days mon,tue,.. | daily | weekdays | weekend  [--monthly <day 1-31>]\n"
-                "           [--item <id>... | --items 1,2,3 | --category <name|id>] [--from <date>] [--to <date>]\n"
+                "           [--item <id>... | --items 1,2,3 | --category <name|id> [--exclude <id>...]] [--from <date>] [--to <date>]\n"
+                "                                         --category makes the rule FOLLOW that category: items added to it later join in\n"
                 "  rule list [--all | --deleted]\n"
                 "  rule preview <id> [<days>]             the dates it will post in the next days (default 30)\n"
                 "  rule rename <id> <new name>\n"
-                "  rule additem <id> <item-id>... | rule removeitem <id> <item-id>...\n"
+                "  rule additem <id> <item-id>... | rule removeitem <id> <item-id>...   (rules that list their own items)\n"
+                "  rule exclude <id> <item-id>... | rule include <id> <item-id>...      (rules that follow a category)\n"
                 "  rule end <id> <last-day>               a change = end the old rule, add a new one\n"
                 "  rule deactivate <id> | activate <id> | delete <id> | restore <id>\n\n"
                 "Skips, wipe and restore  (these can reach back into days already posted; each shows a preview first)\n"
@@ -43,9 +45,15 @@ namespace cli {
                 "  restore <id>                           go back to one\n"
                 "  (add --yes to any of these to skip the question)\n\n"
                 "Money  (periods, income, savings)\n"
-                "  status                                 where you stand this period\n"
+                "  status [--horizon day|week|period]     where you stand, and what is safe to spend (per day, week or period)\n"
                 "  paid [--date <d>] [--amount <n>] [--next <d>] [--pot <pot>]\n"
                 "                                         I got paid: closes the period, the leftover goes to savings\n"
+                "                                         --date can be any day after the current period began (default: today); income and\n"
+                "                                         entries dated from then on go to the new period\n"
+                "  paid --undo                            reverse the latest \"I got paid\" (shows what changes first)\n"
+                "  period list                            the open period and the closed ones, with ids\n"
+                "  period move <id> --start <date> [--yes]   pay really arrived on another day: move the open period's start\n"
+                "                                         (shows what changes first; the earlier period's leftover is corrected)\n"
                 "  delay [<days> | <date>]                my pay is late: move the expected payday\n"
                 "  income add <amount> <label>            money that arrived (a gift, a project payment)\n"
                 "  income list\n"
@@ -67,18 +75,18 @@ namespace cli {
                 "  fund date <id> <date|none>             set or clear the fund's target date\n"
                 "  fund list\n"
                 "  fund delete <id>\n\n"
-        "Debts  (money people owe you, and money you owe; nothing moves until a payment is recorded)\n"
-"  debt add <owed|owe> <total> <who> [--usual <amt>] [--often once|monthly|3months|yearly] [--next <date>]\n"
-"           [--pot <pot|earned>] [--lent-now | --received-now]\n"
-"                                         owed = someone owes you, owe = you owe someone. --lent-now takes the\n"
-"                                         money out of earned or the pot today, --received-now adds it\n"
-"  debt list [--settled | --all]          debts, with the net position underneath\n"
-"  debt got <id> [<amount>] [--pot <pot|earned>]   they paid you back (default: the usual payment, or what is left)\n"
-"  debt pay <id> [<amount>] [--pot <pot|earned>]   you paid what you owe\n"
-"  debt passthrough <owed-id> <owe-id> <amount> [--route <amt>] [--pot <pot>]\n"
-"                                         they paid you <amount>, and you passed on --route of it (default: as\n"
-"                                         much as the other debt needs); the rest goes to --pot (default earned)\n"
-"  debt due | debt skip <id> | debt later <id> | debt history <id> | debt delete <id>\n\n"
+                "Debts  (money people owe you, and money you owe; nothing moves until a payment is recorded)\n"
+                "  debt add <owed|owe> <total> <who> [--usual <amt>] [--often once|monthly|3months|yearly] [--next <date>]\n"
+                "           [--pot <pot|earned>] [--lent-now | --received-now]\n"
+                "                                         owed = someone owes you, owe = you owe someone. --lent-now takes the\n"
+                "                                         money out of earned or the pot today, --received-now adds it\n"
+                "  debt list [--settled | --all]          debts, with the net position underneath\n"
+                "  debt got <id> [<amount>] [--pot <pot|earned>]   they paid you back (default: the usual payment, or what is left)\n"
+                "  debt pay <id> [<amount>] [--pot <pot|earned>]   you paid what you owe\n"
+                "  debt passthrough <owed-id> <owe-id> <amount> [--route <amt>] [--pot <pot>]\n"
+                "                                         they paid you <amount>, and you passed on --route of it (default: as\n"
+                "                                         much as the other debt needs); the rest goes to --pot (default earned)\n"
+                "  debt due | debt skip <id> | debt later <id> | debt history <id> | debt delete <id>\n\n"
                 "Setup and settings\n"
                 "  setup                                  expected pay and payday (asked on the first run)\n"
                 "  settings                               show them\n"
@@ -88,6 +96,9 @@ namespace cli {
                 "  settings autocover on|off              when earned runs out, pay the newest spending from Main savings\n"
                 "  settings shortfall record|savings|carry   earned still below zero at payday: record it, take it from\n"
                 "                                         savings, or carry it into the new period (default: record)\n"
+                "  settings horizon day|week|period       which safe-to-spend figure leads\n"
+                "  settings autobackup on|off             a backup copy once a day when Pesa opens (last 7 kept)\n"
+                "  settings backupfolder <path>|default   where backups go (a synced folder is fine)\n"
                 "  job                                    run the daily posting now (it also runs whenever Pesa opens)\n\n"
                 "At any question: q leaves it, < goes back one question, Enter takes the [default]. 'menu' gives guided menus.\n\n"
                 "Income and pay\n"
@@ -105,6 +116,11 @@ namespace cli {
                 "  entry amount <id> <amount>\n"
                 "  entry fund <id> earned|savings\n"
                 "  entry delete <id>\n\n"
+                "Backups\n"
+                "  backup now                             copy the whole database now\n"
+                "  backup list                            the copies, newest first\n"
+                "  backup restore [<number|file>]         replace everything with a backup (saves your current data first)\n"
+                "  backup export                          CSV files for a spreadsheet (not locked, not a backup)\n\n"
                 "Log\n"
                 "  log [all|auto|edits|savings|skipped|issues] [--limit <n>]   what happened, newest first\n\n"
                 "In the shell: help, exit. Names with spaces can be typed with or without \"quotes\".\n";
@@ -122,10 +138,12 @@ namespace cli {
         if (command == "settings") return runSettings(ctx, args);
         if (command == "status") return runStatus(ctx, args);
         if (command == "paid") return runPaid(ctx, args);
+        if (command == "period") return runPeriod(ctx, args);
         if (command == "delay") return runDelay(ctx, args);
         if (command == "income") return runIncome(ctx, args);
         if (command == "savings") return runSavings(ctx, args);
         if (command == "log") return runLog(ctx, args);
+        if (command == "backup") return runBackup(ctx, args);
         if (command == "skip") return runSkip(ctx, args);
         if (command == "wipe") return runWipe(ctx, args);
         if (command == "restore") return runRestore(ctx, args);

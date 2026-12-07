@@ -42,30 +42,50 @@
     </configurations>
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="ced2d428-5f87-47df-88bd-3eee4bb3ced2" name="Changes" comment="feat: Record actual purchase prices for goals&#10;&#10;- Prompt for the actual price when buying estimated goals, honor `--price` for all goals, and record the paid amount while preserving estimates.&#10;- Use the actual cost for savings balance warnings and show the purchase price in CLI output.&#10;- Correct goal and fund command help formatting, and update IDE workspace metadata.">
+    <list default="true" id="ced2d428-5f87-47df-88bd-3eee4bb3ced2" name="Changes" comment="feat: Add backups and period management workflows&#10;&#10;- Add manual and automatic database backups, backup listing and restore with safety copies, and CSV export.&#10;- Add period listing and start-date corrections, paid-period undo, and configurable safe-to-spend horizons.&#10;- Add category-following rules with item exclusions, and extend CLI help and guided menus for the new workflows.&#10;- Add backup and planner support, migrations, database helpers, and tests; update income handling for pay-period recording.">
       <change afterPath="$PROJECT_DIR$/cli/backup_cmd.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/cli/debt_cmd.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/core/include/pesa/debts.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/core/src/debts.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/tests/test_cli_debts.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/tests/test_debts.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/cli/period_cmd.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/core/include/pesa/backups.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/core/include/pesa/planner.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/core/src/backups.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/core/src/planner.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tests/test_backups.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tests/test_cli_safety.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tests/test_planner.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tests/test_undo_paid.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/cli/CMakeLists.txt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/dispatch.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/dispatch.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/display.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/display.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/include/cli/commands.h" beforeDir="false" afterPath="$PROJECT_DIR$/cli/include/cli/commands.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/include/cli/display.h" beforeDir="false" afterPath="$PROJECT_DIR$/cli/include/cli/display.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cli/include/cli/text.h" beforeDir="false" afterPath="$PROJECT_DIR$/cli/include/cli/text.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/menu.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/menu.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cli/money_cmd.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/money_cmd.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cli/rule_cmd.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/rule_cmd.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cli/setup_cmd.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/setup_cmd.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/cli/startup.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/startup.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cli/text.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/cli/text.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/core/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/core/CMakeLists.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/core/include/pesa/common.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/common.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/include/pesa/periods.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/periods.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/core/include/pesa/pesa.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/pesa.h" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/core/include/pesa/savings.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/savings.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/include/pesa/rules.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/rules.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/include/pesa/settings.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/include/pesa/settings.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/db.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/db.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/db.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/db.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/income.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/income.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/core/src/migrations.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/migrations.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/money_sql.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/money_sql.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/money_sql.h" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/money_sql.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/periods.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/periods.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/core/src/pesa.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/pesa.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/core/src/savings.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/savings.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/rules.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/rules.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/core/src/settings.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/core/src/settings.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/tests/CMakeLists.txt" beforeDir="false" afterPath="$PROJECT_DIR$/tests/CMakeLists.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/test_cli_commands.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_cli_commands.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/tests/test_migrations.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_migrations.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/test_periods.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_periods.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/tests/test_rules.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_rules.cpp" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -118,61 +138,61 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0" />
-      <entry key="MS500" value="1.0000006180151546" />
-      <entry key="S2" value="1.0895410692441778" />
-      <entry key="S5" value="1.9968938916221597" />
-      <entry key="S10" value="3.2380564470660116" />
-      <entry key="S30" value="5.010139586302537" />
-      <entry key="S60" value="5.806134756320841" />
-      <entry key="M2" value="6.343995383977591" />
-      <entry key="M5" value="7.833032516722092" />
-      <entry key="M10" value="13.003719402345446" />
-      <entry key="M15" value="18.02370200822084" />
-      <entry key="M30" value="29.1860305002518" />
-      <entry key="H1" value="43.66627548970363" />
-      <entry key="H2" value="61.45493760326644" />
-      <entry key="H4" value="86.49601050645744" />
-      <entry key="D1" value="459.4092155090636" />
-      <entry key="W1" value="1474.9438954214984" />
+      <entry key="MS100" value="1.0080884408035113" />
+      <entry key="MS500" value="1.7533989842687387" />
+      <entry key="S2" value="3.8297946555168725" />
+      <entry key="S5" value="5.259101387346722" />
+      <entry key="S10" value="6.568136549814172" />
+      <entry key="S30" value="9.234972251296865" />
+      <entry key="S60" value="10.72187907651008" />
+      <entry key="M2" value="11.737210358399816" />
+      <entry key="M5" value="12.598902440309278" />
+      <entry key="M10" value="13.252101389526098" />
+      <entry key="M15" value="13.638058588680927" />
+      <entry key="M30" value="14.24811884566282" />
+      <entry key="H1" value="16.504387485736046" />
+      <entry key="H2" value="27.75046417750991" />
+      <entry key="H4" value="54.63797208498886" />
+      <entry key="D1" value="418.56654707213687" />
+      <entry key="W1" value="1462.8951252032186" />
     </decayedCancelled>
     <decayedSelected>
-      <entry key="MS100" value="1.4855979571892477E-208" />
-      <entry key="MS500" value="2.7191219214349375E-42" />
-      <entry key="S2" value="4.569380453540804E-11" />
-      <entry key="S5" value="1.1310113962650289E-4" />
-      <entry key="S10" value="0.017560411492611616" />
-      <entry key="S30" value="0.5347764805465828" />
-      <entry key="S60" value="1.264904147866453" />
-      <entry key="M2" value="1.9527760582988196" />
-      <entry key="M5" value="2.8650525860510014" />
-      <entry key="M10" value="4.164186736186594" />
-      <entry key="M15" value="5.129695313736428" />
-      <entry key="M30" value="6.98282671523149" />
-      <entry key="H1" value="10.281072702788421" />
-      <entry key="H2" value="17.538753589743806" />
-      <entry key="H4" value="28.83739555717053" />
-      <entry key="D1" value="121.24711911910738" />
-      <entry key="W1" value="410.4703653401863" />
+      <entry key="MS100" value="5.845607056451533E-9" />
+      <entry key="MS500" value="0.022654549738750064" />
+      <entry key="S2" value="0.49090623503475556" />
+      <entry key="S5" value="1.2451250777939589" />
+      <entry key="S10" value="2.124439518615113" />
+      <entry key="S30" value="4.010833314333961" />
+      <entry key="S60" value="5.21877773735857" />
+      <entry key="M2" value="6.337809906171071" />
+      <entry key="M5" value="7.642608168309642" />
+      <entry key="M10" value="8.460376930399255" />
+      <entry key="M15" value="8.852338096422917" />
+      <entry key="M30" value="9.36298658373283" />
+      <entry key="H1" value="10.110199066191605" />
+      <entry key="H2" value="13.52473159120729" />
+      <entry key="H4" value="23.16294478154371" />
+      <entry key="D1" value="116.49892840849444" />
+      <entry key="W1" value="412.9413918514879" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="1.172250544252711E-10" />
-      <entry key="MS500" value="0.010323560251739911" />
-      <entry key="S2" value="0.4077994342689648" />
-      <entry key="S5" value="1.627780642153691" />
-      <entry key="S10" value="3.0470400959896606" />
-      <entry key="S30" value="5.452051916239863" />
-      <entry key="S60" value="7.011366913849271" />
-      <entry key="M2" value="8.260784490078013" />
-      <entry key="M5" value="10.678542510344704" />
-      <entry key="M10" value="17.152444365742408" />
-      <entry key="M15" value="23.13995040387838" />
-      <entry key="M30" value="36.15881688720173" />
-      <entry key="H1" value="53.9396498712802" />
-      <entry key="H2" value="78.987355869295" />
-      <entry key="H4" value="115.3282518249888" />
-      <entry key="D1" value="580.6526789046974" />
-      <entry key="W1" value="1885.4126105350554" />
+      <entry key="MS100" value="0.9404864496755251" />
+      <entry key="MS500" value="1.7223982019878246" />
+      <entry key="S2" value="3.992321978593099" />
+      <entry key="S5" value="6.123821651871306" />
+      <entry key="S10" value="8.365925427876176" />
+      <entry key="S30" value="13.045040125633315" />
+      <entry key="S60" value="15.81228380115715" />
+      <entry key="M2" value="17.99863077915849" />
+      <entry key="M5" value="20.205149056863448" />
+      <entry key="M10" value="21.692029871917075" />
+      <entry key="M15" value="22.475924136382908" />
+      <entry key="M30" value="23.603270227126835" />
+      <entry key="H1" value="26.610148572081652" />
+      <entry key="H2" value="41.271756724210164" />
+      <entry key="H4" value="77.79748317457705" />
+      <entry key="D1" value="535.0620844624774" />
+      <entry key="W1" value="1875.8348713936812" />
     </decayedShown>
   </component>
   <component name="ProjectApplicationVersion">
@@ -257,11 +277,6 @@
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
       </method>
     </configuration>
-    <configuration default="true" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true">
-      <method v="2">
-        <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
-      </method>
-    </configuration>
     <configuration name="cargo-build_slint-compiler" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="pesa" TARGET_NAME="cargo-build_slint-compiler" CONFIG_NAME="Debug">
       <method v="2">
         <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
@@ -337,8 +352,7 @@
       <method v="2" />
     </configuration>
     <list>
-      <item itemvalue="CMake Application.pesa-cli" />
-      <item itemvalue="CMake Application.pesa_cli_lib" />
+      <item itemvalue="Doctest.pesa_tests" />
       <item itemvalue="CMake Application._cargo-build_slint-compiler" />
       <item itemvalue="CMake Application._cargo-build_slint_cpp" />
       <item itemvalue="CMake Application.cargo-build_slint-compiler" />
@@ -350,9 +364,10 @@
       <item itemvalue="CMake Application.cargo-prebuild_slint-compiler" />
       <item itemvalue="CMake Application.cargo-prebuild_slint_cpp" />
       <item itemvalue="CMake Application.doctest_with_main" />
-      <item itemvalue="CMake Application.pesa_core" />
+      <item itemvalue="CMake Application.pesa-cli" />
       <item itemvalue="CMake Application.pesa-gui" />
-      <item itemvalue="Doctest.pesa_tests" />
+      <item itemvalue="CMake Application.pesa_cli_lib" />
+      <item itemvalue="CMake Application.pesa_core" />
       <item itemvalue="Node.js Test Runner.All Tests" />
     </list>
     <recent_temporary>
@@ -430,7 +445,9 @@
     <MESSAGE value="feat: Add savings goals and automatic shortfall handling&#10;&#10;- Add purchase goals with priorities, due dates, automatic buying, funding sources, and gift support, plus savings funds tracked against pots.&#10;- Expose goal and fund workflows in the CLI, and add goal/fund database migrations and tests.&#10;- Add automatic savings coverage and configurable payday shortfall handling, with updated CLI guidance and reporting." />
     <MESSAGE value="feat: Add income tracking and guided CLI workflows&#10;&#10;- Add income sources and recording workflows, including payday prompts and CLI support.&#10;- Add expiring categories and items, automatic expiry handling, and related database migrations.&#10;- Add guided menus with cancel and back navigation, and update category, item, goal, rule, and money commands.&#10;- Expand tests and update CMake targets for income, expiry, and CLI changes." />
     <MESSAGE value="feat: Record actual purchase prices for goals&#10;&#10;- Prompt for the actual price when buying estimated goals, honor `--price` for all goals, and record the paid amount while preserving estimates.&#10;- Use the actual cost for savings balance warnings and show the purchase price in CLI output.&#10;- Correct goal and fund command help formatting, and update IDE workspace metadata." />
-    <option name="LAST_COMMIT_MESSAGE" value="feat: Record actual purchase prices for goals&#10;&#10;- Prompt for the actual price when buying estimated goals, honor `--price` for all goals, and record the paid amount while preserving estimates.&#10;- Use the actual cost for savings balance warnings and show the purchase price in CLI output.&#10;- Correct goal and fund command help formatting, and update IDE workspace metadata." />
+    <MESSAGE value="  &#10;feat: Add debt tracking and repayment workflows&#10;&#10;- Add debt records with payment schedules, history, balances, and transactional money movement between earned income and savings pots.&#10;- Add CLI workflows for debt setup, listing, repayments, pass-through payments, due reminders, skips, history, and deletion.&#10;- Integrate debt support with database migrations, core and savings APIs, startup prompts, and add tests and CMake targets." />
+    <MESSAGE value="feat: Add debt tracking and repayment workflows&#10;&#10;- Add debt records with payment schedules, history, balances, and transactional money movement between earned income and savings pots.&#10;- Add CLI workflows for debt setup, listing, repayments, pass-through payments, due reminders, skips, history, and deletion.&#10;- Integrate debt support with database migrations, core and savings APIs, startup prompts, and add tests and CMake targets." />
+    <option name="LAST_COMMIT_MESSAGE" value="feat: Add debt tracking and repayment workflows&#10;&#10;- Add debt records with payment schedules, history, balances, and transactional money movement between earned income and savings pots.&#10;- Add CLI workflows for debt setup, listing, repayments, pass-through payments, due reminders, skips, history, and deletion.&#10;- Integrate debt support with database migrations, core and savings APIs, startup prompts, and add tests and CMake targets." />
   </component>
   <component name="XDebuggerManager">
     <breakpoint-manager>

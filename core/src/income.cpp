@@ -261,7 +261,7 @@ std::vector<PaidExtra> Income::postWithPay(const Date& date, PeriodId period) {
             detail::insertLedger(db_, date, *source.potId, source.usualAmount, LedgerKind::AddedToSavings,
                                  source.name, period);
         } else {
-            detail::insertIncome(db_, period, date, source.name, source.usualAmount);
+            detail::insertIncome(db_, period, date, source.name, source.usualAmount, true);
         }
         detail::writeLog(db_, LogKind::Pay, "With pay: " + source.name + ", KES " + formatMoney(source.usualAmount) +
                                                 (source.potId ? " into " + source.goesTo : ""));

@@ -60,11 +60,11 @@ namespace pesa {
 
         constexpr const char *kSelectRule =
                 "SELECT id, name, repeat_kind, weekdays, month_day, effective_from, effective_to, "
-                "is_active, is_deleted, kind, extra FROM rules ";
+                "is_active, is_deleted, kind, extra, category_id FROM rules ";
 
         std::string noRule(RuleId id) { return "No rule with id " + std::to_string(id) + "."; }
 
-        // Reads one rule row. Its items are loaded separately (see loadItems).
+        // Reads one rule row. Its items are loaded separately (see loadDetails).
         Rule readRule(const detail::Statement &st) {
             Rule rule;
             rule.id = st.integer(0);
@@ -78,17 +78,43 @@ namespace pesa {
             rule.isDeleted = st.integer(8) != 0;
             rule.kind = static_cast<RuleKind>(st.integer(9));
             rule.extra = st.integer(10);
+            if (!st.isNull(11)) rule.categoryId = st.integer(11);
             return rule;
         }
 
-        std::vector<RuleItem> loadItems(detail::Database &db, RuleId id) {
-            auto st = db.prepare(
-                "SELECT i.id, i.name FROM rule_items ri JOIN items i ON i.id = ri.item_id "
-                "WHERE ri.rule_id = ? AND i.is_deleted = 0 ORDER BY i.id");
-            st.bind(1, id);
-            std::vector<RuleItem> out;
-            while (st.step()) out.push_back(RuleItem{st.integer(0), st.text(1)});
-            return out;
+        // Fills in what a rule row does not hold itself: the items it covers, and for a category rule
+        // also the category's name and the exclusions. Each query is finished before the next starts.
+        void loadDetails(detail::Database &db, Rule &rule) {
+            if (!rule.categoryId) {
+                // A rule with its own list: read rule_items.
+                auto st = db.prepare(
+                    "SELECT i.id, i.name FROM rule_items ri JOIN items i ON i.id = ri.item_id "
+                    "WHERE ri.rule_id = ? AND i.is_deleted = 0 ORDER BY i.id");
+                st.bind(1, rule.id);
+                while (st.step()) rule.items.push_back(RuleItem{st.integer(0), st.text(1)});
+                return;
+            }
+            {
+                auto st = db.prepare("SELECT name FROM categories WHERE id = ?");
+                st.bind(1, *rule.categoryId);
+                if (st.step()) rule.categoryName = st.text(0);
+            }
+            {
+                // A category rule: every item of the category EXCEPT the excluded ones. "NOT IN (subquery)"
+                // means "the id is not in the list that the inner SELECT returns".
+                auto st = db.prepare(
+                    "SELECT i.id, i.name FROM items i WHERE i.category_id = ?1 AND i.is_deleted = 0 "
+                    "AND i.id NOT IN (SELECT item_id FROM rule_exclusions WHERE rule_id = ?2) ORDER BY i.id");
+                st.bind(1, *rule.categoryId).bind(2, rule.id);
+                while (st.step()) rule.items.push_back(RuleItem{st.integer(0), st.text(1)});
+            }
+            {
+                auto st = db.prepare(
+                    "SELECT i.id, i.name FROM rule_exclusions x JOIN items i ON i.id = x.item_id "
+                    "WHERE x.rule_id = ? AND i.is_deleted = 0 ORDER BY i.id");
+                st.bind(1, rule.id);
+                while (st.step()) rule.exclusions.push_back(RuleItem{st.integer(0), st.text(1)});
+            }
         }
 
         // Names only have to be unique among rules that are NOT deleted.
@@ -110,9 +136,63 @@ namespace pesa {
             if (!st.step()) throw Error("No item with id " + std::to_string(id) + ".");
         }
 
+        // A rule either lists its own items or follows a category. These two guards say which one it is.
+        struct RuleBasis {
+            std::string name;
+            std::optional<CategoryId> category;
+        };
+
+        RuleBasis loadBasis(detail::Database &db, RuleId id) {
+            auto st = db.prepare("SELECT name, category_id FROM rules WHERE id = ? AND is_deleted = 0");
+            st.bind(1, id);
+            if (!st.step()) throw Error(noRule(id));
+            RuleBasis basis{st.text(0), std::nullopt};
+            if (!st.isNull(1)) basis.category = st.integer(1);
+            return basis;
+        }
+
+        // For addItems/removeItems: a category rule's items come from its category, not from a list.
+        void requireListRule(detail::Database &db, RuleId id) {
+            const RuleBasis basis = loadBasis(db, id);
+            if (basis.category) {
+                throw Error("'" + basis.name + "' follows a whole category. Use exclude / include to opt items out or in.");
+            }
+        }
+
+        // For excludeItems/includeItems: returns the rule's category.
+        CategoryId requireCategoryRule(detail::Database &db, RuleId id) {
+            const RuleBasis basis = loadBasis(db, id);
+            if (!basis.category) {
+                throw Error("'" + basis.name + "' lists its own items, so there is nothing to exclude. "
+                            "Use removeitem, or make a rule with --category.");
+            }
+            return *basis.category;
+        }
+
+        void requireLiveCategory(detail::Database &db, CategoryId id) {
+            auto st = db.prepare("SELECT 1 FROM categories WHERE id = ? AND is_deleted = 0");
+            st.bind(1, id);
+            if (!st.step()) throw Error("No category with id " + std::to_string(id) + ".");
+        }
+
+        // An exclusion only makes sense for an item that is in the rule's category.
+        void requireItemInCategory(detail::Database &db, ItemId item, CategoryId category) {
+            auto st = db.prepare("SELECT 1 FROM items WHERE id = ? AND category_id = ? AND is_deleted = 0");
+            st.bind(1, item).bind(2, category);
+            if (!st.step()) {
+                throw Error("Item " + std::to_string(item) + " is not in that rule's category.");
+            }
+        }
+
         // Linking twice is harmless: "ON CONFLICT DO NOTHING" ignores a pair that already exists.
         void link(detail::Database &db, RuleId rule, ItemId item) {
             db.prepare("INSERT INTO rule_items(rule_id, item_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
+                    .bind(1, rule).bind(2, item).run();
+        }
+
+        // Excluding twice is harmless, like link().
+        void exclude(detail::Database &db, RuleId rule, ItemId item) {
+            db.prepare("INSERT INTO rule_exclusions(rule_id, item_id) VALUES (?, ?) ON CONFLICT DO NOTHING")
                     .bind(1, rule).bind(2, item).run();
         }
 
@@ -125,9 +205,22 @@ namespace pesa {
             if (nameTaken(db, name, 0)) throw Error("A rule named '" + name + "' already exists.");
             for (const ItemId item: rule.itemIds) requireLiveItem(db, item);
 
+            // A rule follows a category OR lists items, never both. Only charge rules can follow a category
+            // (adjust rules are looked up by their item list when prices are worked out).
+            if (rule.categoryId) {
+                if (!rule.itemIds.empty()) {
+                    throw Error("A rule follows either a category or a list of items, not both.");
+                }
+                if (rule.kind != RuleKind::Charge) throw Error("Only a charge rule can follow a category.");
+                requireLiveCategory(db, *rule.categoryId);
+                for (const ItemId item: rule.excludedItemIds) requireItemInCategory(db, item, *rule.categoryId);
+            } else if (!rule.excludedItemIds.empty()) {
+                throw Error("Only a rule that follows a category can exclude items.");
+            }
+
             auto insert = db.prepare(
-                "INSERT INTO rules(name, repeat_kind, weekdays, month_day, effective_from, effective_to, kind, extra) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+                "INSERT INTO rules(name, repeat_kind, weekdays, month_day, effective_from, effective_to, kind, extra, "
+                "category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
             insert.bind(1, name)
                     .bind(2, static_cast<std::int64_t>(rule.schedule.kind()))
                     .bind(3, static_cast<std::int64_t>(rule.schedule.kind() == Schedule::Kind::Weekly
@@ -141,10 +234,13 @@ namespace pesa {
                     .bind(8, rule.extra);
             if (rule.effectiveTo) insert.bind(6, rule.effectiveTo->toString());
             else insert.bindNull(6);
+            if (rule.categoryId) insert.bind(9, *rule.categoryId);
+            else insert.bindNull(9);
             insert.run();
             const RuleId id = db.lastInsertId(); // read it straight after the INSERT
 
             for (const ItemId item: rule.itemIds) link(db, id, item);
+            for (const ItemId item: rule.excludedItemIds) exclude(db, id, item);
             return id;
         }
     } // namespace
@@ -274,7 +370,7 @@ namespace pesa {
 
     void Rules::addItem(RuleId id, ItemId item) {
         detail::Transaction tx(db_);
-        requireLiveRule(db_, id);
+        requireListRule(db_, id);
         requireLiveItem(db_, item);
         link(db_, id, item);
         tx.commit();
@@ -282,14 +378,14 @@ namespace pesa {
 
     void Rules::removeItem(RuleId id, ItemId item) {
         detail::Transaction tx(db_);
-        requireLiveRule(db_, id);
+        requireListRule(db_, id);
         db_.prepare("DELETE FROM rule_items WHERE rule_id = ? AND item_id = ?").bind(1, id).bind(2, item).run();
         if (db_.changes() == 0) throw Error("That item is not part of this rule.");
         tx.commit();
     }
     void Rules::addItems(RuleId id, std::span<const ItemId> items) {
         detail::Transaction tx(db_);
-        requireLiveRule(db_, id);
+        requireListRule(db_, id);
         for (const ItemId item : items) {
             requireLiveItem(db_, item);
             link(db_, id, item);
@@ -299,13 +395,33 @@ namespace pesa {
 
     void Rules::removeItems(RuleId id, std::span<const ItemId> items) {
         detail::Transaction tx(db_);
-        requireLiveRule(db_, id);
+        requireListRule(db_, id);
         for (const ItemId item : items) {
             db_.prepare("DELETE FROM rule_items WHERE rule_id = ? AND item_id = ?").bind(1, id).bind(2, item).run();
             if (db_.changes() == 0) throw Error("Item " + std::to_string(item) + " is not part of this rule.");
         }
         tx.commit();
     }
+    void Rules::excludeItems(RuleId id, std::span<const ItemId> items) {
+        detail::Transaction tx(db_);
+        const CategoryId category = requireCategoryRule(db_, id);
+        for (const ItemId item: items) {
+            requireItemInCategory(db_, item, category);
+            exclude(db_, id, item);
+        }
+        tx.commit();
+    }
+
+    void Rules::includeItems(RuleId id, std::span<const ItemId> items) {
+        detail::Transaction tx(db_);
+        requireCategoryRule(db_, id);
+        for (const ItemId item: items) {
+            db_.prepare("DELETE FROM rule_exclusions WHERE rule_id = ? AND item_id = ?").bind(1, id).bind(2, item).run();
+            if (db_.changes() == 0) throw Error("Item " + std::to_string(item) + " is not excluded from this rule.");
+        }
+        tx.commit();
+    }
+
     void Rules::remove(RuleId id) {
         db_.prepare("UPDATE rules SET is_deleted = 1 WHERE id = ? AND is_deleted = 0").bind(1, id).run();
         if (db_.changes() == 0) throw Error(noRule(id));
@@ -332,7 +448,7 @@ namespace pesa {
             st.bind(1, id);
             if (st.step()) rule = readRule(st);
         }
-        if (rule) rule->items = loadItems(db_, id);
+        if (rule) loadDetails(db_, *rule);
         return rule;
     }
 
@@ -348,7 +464,7 @@ namespace pesa {
             auto st = db_.prepare(sql); // finish this query first...
             while (st.step()) out.push_back(readRule(st));
         }
-        for (Rule &rule: out) rule.items = loadItems(db_, rule.id); // ...then load each rule's items
+        for (Rule &rule: out) loadDetails(db_, rule); // ...then load each rule's items
         return out;
     }
 } // namespace pesa

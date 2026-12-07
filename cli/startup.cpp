@@ -97,6 +97,14 @@ void runStartup(Context& ctx, bool interactive) {
         io.out() << "\n";
     }
 
+    // A daily safety copy, made BEFORE the job posts anything or auto-pay closes a period, so a bad day can be
+    // undone. Quiet when it works. A failure is reported but never stops Pesa opening.
+    try {
+        if (ctx.app.settings().setupDone()) ctx.app.backups().autoBackupIfDue(pesa::Date::today());
+    } catch (const std::exception& e) {
+        io.err() << "Automatic backup failed: " << e.what() << "\n";
+    }
+
     // In a script the messages go to the error stream, so they never mix into its output.
     std::ostream& out = interactive ? io.out() : io.err();
     try {
@@ -110,6 +118,7 @@ void runStartup(Context& ctx, bool interactive) {
         for (const auto& paid : ctx.app.periods().autoPayIfDue(today)) {
             out << "Payday arrived.\n";
             printPaid(out, paid);
+            out << "  Wrong? 'paid --undo' reverses it.\n";
         }
 
         auto paused = ctx.app.categories().pauseExpired(today);

@@ -34,9 +34,11 @@ namespace pesa::detail {
         st.run();
     }
 
-    void insertIncome(Database &db, PeriodId period, const Date &date, std::string_view label, Money amount) {
-        db.prepare("INSERT INTO income(period_id, date, label, amount) VALUES (?, ?, ?, ?)")
-                .bind(1, period).bind(2, date.toString()).bind(3, label).bind(4, amount).run();
+    void insertIncome(Database &db, PeriodId period, const Date &date, std::string_view label, Money amount,
+                      bool fromPaid) {
+        db.prepare("INSERT INTO income(period_id, date, label, amount, from_paid) VALUES (?, ?, ?, ?, ?)")
+                .bind(1, period).bind(2, date.toString()).bind(3, label).bind(4, amount)
+                .bind(5, static_cast<std::int64_t>(fromPaid ? 1 : 0)).run();
     }
 
     void dropExpenseCover(Database &db, EntryId entry) {

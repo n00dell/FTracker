@@ -45,7 +45,7 @@ namespace cli {
     int runStatus(Context &ctx, const Args &args);
 
     int runPaid(Context &ctx, const Args &args);
-
+    int runPeriod(Context &ctx, const Args &args);
     int runDelay(Context &ctx, const Args &args);
 
     int runIncome(Context &ctx, const Args &args);
@@ -53,6 +53,7 @@ namespace cli {
     int runSavings(Context &ctx, const Args &args);
 
     int runLog(Context &ctx, const Args &args);
+    int runBackup(Context &ctx, const Args &args);
 
     int runSkip(Context &ctx, const Args &args);
 

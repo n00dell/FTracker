@@ -298,3 +298,126 @@ TEST_CASE("if earned is still below zero at payday, the policy decides what happ
         CHECK(day.entries[0].name == "Overspent last period");
     }
 }
+
+// ---------------- a late "I got paid", and moving a period's start ----------------
+
+TEST_CASE("pressing I got paid late moves the income that arrived since into the new period") {
+    Fixture f;
+    f.app.periods().addIncome(Date::parse("2026-11-10"), "Dad", 3000);
+    f.app.entries().addOneOff(Date::parse("2026-11-12"), "Lunch", 500);
+
+    const auto r = f.app.periods().markPaid({.paidOn = Date::parse("2026-11-05")});   // pay really came on the 5th
+    CHECK(r.remainder == 12000);              // Dad's gift (10 Nov) is not part of the old period any more
+    CHECK(r.movedToSavings == 12000);
+    CHECK(r.incomeMoved == 1);
+    CHECK(f.app.savings().total() == 12000);
+
+    const auto s = f.app.periods().summary(Date::parse("2026-11-24"));
+    CHECK(s.period.start == Date::parse("2026-11-05"));
+    CHECK(s.income == 73000);                 // pay + Dad
+    CHECK(s.spentFromEarned == 500);          // the lunch followed its date
+    CHECK(s.earnedRemaining() == 72500);
+}
+
+TEST_CASE("an error message points to period move when pay is dated before the period began") {
+    Fixture f;
+    f.app.periods().markPaid({.paidOn = kPayday});
+    try {
+        f.app.periods().markPaid({.paidOn = kPayday.addDays(-2)});
+        FAIL("should have thrown");
+    } catch (const Error &e) {
+        CHECK(std::string(e.what()).find("period move") != std::string::npos);
+    }
+}
+
+TEST_CASE("moving the start back gives the days in between to the new period and corrects savings") {
+    Fixture f;
+    f.app.entries().addOneOff(Date::parse("2026-11-22"), "Lunch", 500);
+    f.app.periods().autoPayIfDue(kPayday);                    // closed on the 24th: leftover 11,500
+    CHECK(f.app.savings().total() == 11500);
+
+    const Date today = Date::parse("2026-11-24");
+    const auto preview = f.app.periods().movePeriodStart(Date::parse("2026-11-20"), today, pesa::Mode::Preview);
+    CHECK(preview.entries == 1);
+    CHECK(preview.entriesTotal == 500);
+    CHECK(preview.earlierBefore == 11500);
+    CHECK(preview.earlierAfter == 12000);
+    CHECK(f.app.periods().current()->start == kPayday);       // a preview changes nothing
+    CHECK(f.app.savings().total() == 11500);
+
+    const auto done = f.app.periods().movePeriodStart(Date::parse("2026-11-20"), today);
+    CHECK(done.entries == 1);
+    CHECK(f.app.periods().current()->start == Date::parse("2026-11-20"));
+    CHECK(f.app.periods().history()[0].end == Date::parse("2026-11-20"));
+    CHECK(f.app.periods().history()[0].remainder == 12000);
+    CHECK(f.app.savings().total() == 12000);                  // the leftover grew by the lunch
+    const auto s = f.app.periods().summary(today);
+    CHECK(s.income == 70000);                                 // the pay line moved with the start
+    CHECK(s.spentFromEarned == 500);
+    CHECK(f.app.periods().income().front().date == Date::parse("2026-11-20"));
+}
+
+TEST_CASE("moving the start forward gives income and entries back to the earlier period") {
+    Fixture f;
+    f.app.periods().autoPayIfDue(kPayday);
+    f.app.periods().addIncome(Date::parse("2026-11-26"), "Dad", 3000);
+    f.app.entries().addOneOff(Date::parse("2026-11-25"), "Lunch", 500);
+    const Date today = Date::parse("2026-11-28");
+
+    const auto done = f.app.periods().movePeriodStart(Date::parse("2026-11-27"), today);
+    CHECK(done.entries == 1);                                 // the lunch now falls in the earlier period
+    CHECK(done.incomeLines == 1);                             // so does Dad's gift
+    CHECK(f.app.periods().history()[0].remainder == 12000 + 3000 - 500);
+    CHECK(f.app.savings().total() == 14500);
+    const auto s = f.app.periods().summary(today);
+    CHECK(s.income == 70000);
+    CHECK(s.spentFromEarned == 0);
+}
+
+TEST_CASE("moving a start redoes a shortfall the way it was settled") {
+    {   // taken from savings: with the start moved before the big spend the period ends in credit
+        Fixture f;
+        f.app.settings().setShortfallPolicy(pesa::ShortfallPolicy::TakeFromSavings);
+        f.app.entries().addOneOff(Date::parse("2026-11-10"), "Big spend", 15000);
+        f.app.periods().autoPayIfDue(kPayday);
+        CHECK(f.app.savings().total() == -3000);
+        f.app.periods().movePeriodStart(Date::parse("2026-11-05"), kPayday);
+        CHECK(f.app.savings().total() == 12000);
+        CHECK(f.app.periods().history()[0].remainder == 12000);
+    }
+    {   // carried forward: the "Overspent last period" entry follows the new start, and goes when there is no shortfall
+        Fixture f;
+        f.app.settings().setShortfallPolicy(pesa::ShortfallPolicy::CarryForward);
+        f.app.entries().addOneOff(Date::parse("2026-11-10"), "Big spend", 15000);
+        f.app.periods().autoPayIfDue(kPayday);
+        CHECK(f.app.days().view(kPayday).entries.size() == 1);
+
+        f.app.periods().movePeriodStart(Date::parse("2026-11-12"), kPayday);
+        CHECK(f.app.days().view(kPayday).entries.empty());
+        const auto day = f.app.days().view(Date::parse("2026-11-12"));
+        REQUIRE(day.entries.size() == 1);
+        CHECK(day.entries[0].name == "Overspent last period");
+        CHECK(day.entries[0].amount == 3000);
+
+        f.app.periods().movePeriodStart(Date::parse("2026-11-05"), kPayday);
+        CHECK(f.app.days().view(Date::parse("2026-11-12")).entries.empty());        // no shortfall, so nothing is carried
+        CHECK(f.app.days().view(Date::parse("2026-11-10")).entries.size() == 1);    // the big spend itself stays
+        CHECK(f.app.periods().history()[0].remainder == 12000);
+    }
+}
+
+TEST_CASE("the first period can only start earlier, and bad moves are refused") {
+    Fixture f;
+    const Date today = Date::parse("2026-11-01");
+    CHECK_THROWS_AS(f.app.periods().movePeriodStart(kStart, today), Error);                      // same day
+    CHECK_THROWS_AS(f.app.periods().movePeriodStart(Date::parse("2026-10-28"), today), Error);   // first period: not later
+    CHECK_THROWS_AS(f.app.periods().movePeriodStart(Date::parse("2026-11-05"), today), Error);   // in the future
+    CHECK_NOTHROW(f.app.periods().movePeriodStart(Date::parse("2026-10-20"), today));
+    CHECK(f.app.periods().current()->start == Date::parse("2026-10-20"));
+    CHECK(f.app.periods().income().front().date == Date::parse("2026-10-20"));                   // starting balance moved
+
+    Fixture g;
+    g.app.periods().markPaid({.paidOn = kPayday});
+    CHECK_THROWS_AS(g.app.periods().movePeriodStart(kStart, kPayday), Error);                    // not after the earlier start
+    CHECK(g.app.periods().current()->start == kPayday);
+}

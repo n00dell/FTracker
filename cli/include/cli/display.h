@@ -64,6 +64,14 @@ namespace cli {
 
     void printPaid(std::ostream &out, const pesa::PaidResult &result);
 
+    void printPeriods(Console &io, const std::optional<pesa::Period> &current, const std::vector<pesa::Period> &past);
+
+    void printPeriodMove(std::ostream &out, const pesa::PeriodMove &move, const std::string &headline);
+    void printUndoPaid(std::ostream &out, const pesa::UndoPaidResult &undo, const std::string &headline);
+    void printSafeToSpend(std::ostream &out, const pesa::SafeToSpend &safe, pesa::Horizon chosen);
+
+    void printBackups(Console &io, const std::vector<pesa::BackupFile> &backups);
+
     void printPots(Console &io, const std::vector<pesa::Pot> &pots);
 
     void printLedger(Console &io, const std::vector<pesa::LedgerLine> &lines);

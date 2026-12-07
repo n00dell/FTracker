@@ -41,6 +41,9 @@ namespace pesa::detail {
 
         [[nodiscard]] bool isNull(int column) const; // for optional columns
 
+        [[nodiscard]] int columnCount() const;                 // how many columns a SELECT returns
+        [[nodiscard]] std::string columnName(int column) const; // the column's name (or its AS alias)
+
     private:
         sqlite3 *db_; // not owned, only used to read error messages
         std::unique_ptr<sqlite3_stmt, StmtFinalizer> stmt_;
@@ -57,6 +60,14 @@ namespace pesa::detail {
 
         [[nodiscard]] int changes() const; // rows touched by the last write
         [[nodiscard]] bool inTransaction() const;
+
+        // Saves a complete, consistent copy of the database into a NEW file (SQLite's VACUUM INTO).
+        // Safe while the app is open. The file must not exist yet.
+        void backupTo(const std::filesystem::path &file);
+
+        // Replaces everything in this database with the contents of another database file, using
+        // SQLite's own backup API. The other file is only read, never changed.
+        void restoreFrom(const std::filesystem::path &file);
 
     private:
         std::unique_ptr<sqlite3, DbCloser> db_;

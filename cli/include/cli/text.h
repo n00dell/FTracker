@@ -28,6 +28,9 @@ namespace cli {
     // The text you would type to get this set back, e.g. "weekdays" or "mon,wed".
     std::string daysInputText(pesa::WeekdaySet days);
 
+    pesa::Horizon parseHorizon(std::string_view text); // day | week | period
+    std::string horizonName(pesa::Horizon horizon);
+
     std::string formatMoney(pesa::Money amount); // 1250 -> "1,250"
     std::size_t displayWidth(std::string_view text); // letters, not bytes (UTF-8 aware)
     std::string truncate(std::string_view text, std::size_t maxWidth); // cuts and adds "..."

@@ -18,6 +18,9 @@ namespace pesa {
         constexpr const char *kAutoPay = "auto_pay_enabled";
         constexpr const char* kAutoCover  = "auto_cover_enabled";
         constexpr const char* kShortfall  = "shortfall_policy";
+        constexpr const char* kHorizon    = "safe_horizon";
+        constexpr const char* kAutoBackup = "auto_backup_enabled";
+        constexpr const char* kBackupDir  = "backup_folder";
         constexpr TimeOfDay kDefaultPostAfter{20, 0};
     } // namespace
 
@@ -151,5 +154,32 @@ namespace pesa {
     void Settings::setShortfallPolicy(ShortfallPolicy policy) {
         set(kShortfall, policy == ShortfallPolicy::TakeFromSavings ? "savings"
                       : policy == ShortfallPolicy::CarryForward    ? "carry" : "record");
+    }
+
+    // ---------------- safe to spend and backups ----------------
+
+    Horizon Settings::safeHorizon() const {
+        const auto stored = get(kHorizon);
+        if (stored == "week") return Horizon::Week;
+        if (stored == "period") return Horizon::Period;
+        return Horizon::Day;
+    }
+
+    void Settings::setSafeHorizon(Horizon horizon) {
+        set(kHorizon, horizon == Horizon::Week ? "week" : horizon == Horizon::Period ? "period" : "day");
+    }
+
+    bool Settings::autoBackupEnabled() const { return get(kAutoBackup) != "0"; } // missing = on
+    void Settings::setAutoBackupEnabled(bool enabled) { set(kAutoBackup, enabled ? "1" : "0"); }
+
+    std::optional<std::string> Settings::backupFolder() const {
+        const auto stored = get(kBackupDir);
+        if (!stored || stored->empty()) return std::nullopt;
+        return stored;
+    }
+
+    void Settings::setBackupFolder(const std::optional<std::string> &folder) {
+        if (folder && !folder->empty()) set(kBackupDir, *folder);
+        else erase(kBackupDir);
     }
 } // namespace pesa

@@ -5,8 +5,11 @@
 #include <pesa/periods.h>
 #include <pesa/income.h>
 #include <pesa/entries.h>
+#include <algorithm>
+#include "corrections_sql.h"
 #include "log_sql.h"
 #include "db.h"
+#include "entry_sql.h"
 #include "money_sql.h"
 #include "util.h"
 
@@ -47,6 +50,14 @@ namespace pesa {
         Money incomeOf(detail::Database &db, PeriodId period) {
             auto st = db.prepare("SELECT COALESCE(SUM(amount), 0) FROM income WHERE period_id = ?");
             st.bind(1, period);
+            st.step();
+            return st.integer(0);
+        }
+
+        // Income of a period dated BEFORE a day: what counts when that day closes the period.
+        Money incomeBefore(detail::Database &db, PeriodId period, const Date &before) {
+            auto st = db.prepare("SELECT COALESCE(SUM(amount), 0) FROM income WHERE period_id = ? AND date < ?");
+            st.bind(1, period).bind(2, before.toString());
             st.step();
             return st.integer(0);
         }
@@ -124,7 +135,7 @@ namespace pesa {
 
         detail::Transaction tx(db_);
         detail::insertIncome(db_, period.id, date, label, amount);
-        const IncomeId id = db_.lastInsertId(); // moved up directly after insertIncome
+        const IncomeId id = db_.lastInsertId();
         detail::writeLog(db_, LogKind::Pay, "Income: " + label + ", KES " + formatMoney(amount));
         tx.commit();
 
@@ -155,12 +166,13 @@ namespace pesa {
         const Period closing = requireCurrent();
         if (options.paidOn <= closing.start) {
             throw Error("The current period started on " + closing.start.toString() +
-                        ". Pick a later date for getting paid.");
+                        ", so pay cannot be dated on or before that. If pay really arrived earlier, "
+                        "move the start back with 'period move'. Otherwise pick a later date.");
         }
 
         Income payPlan(db_, settings_);
         std::optional<Money> pay = options.amount;
-        if (!pay && settings_.incomeMode() == IncomeMode::Regular) pay = payPlan.payOn(options.paidOn);   // the pay of THAT day
+        if (!pay && settings_.incomeMode() == IncomeMode::Regular) pay = payPlan.payOn(options.paidOn); // the pay of THAT day
         if (!pay) throw Error("Say how much you were paid.");
         detail::requirePositive(*pay);
 
@@ -173,7 +185,9 @@ namespace pesa {
         }
 
         // 1. The numbers of the period that is closing.
-        const Money remainder = incomeOf(db_, closing.id) -
+        // Only income dated before the pay day counts here: money that arrived on or after it (when you press
+        // "I got paid" late) belongs to the new period and is moved over in step 4.
+        const Money remainder = incomeBefore(db_, closing.id, options.paidOn) -
                                 spent(db_, FundedFrom::Earned, closing.start, options.paidOn);
 
         // 2. Close it. (This comes before opening the next one: only one period may be open.)
@@ -205,18 +219,24 @@ namespace pesa {
         }
 
         // 4. The new period starts on the pay day, with the pay as its first income.
-        auto open = db_.prepare("INSERT INTO periods(start_date, expected_payday) VALUES (?, ?)");
+        auto open = db_.prepare("INSERT INTO periods(start_date, expected_payday, paid_undoable) VALUES (?, ?, 1)");
         open.bind(1, options.paidOn.toString());
         bindOptionalDate(open, 2, nextPayday);
         open.run();
-        const PeriodId newPeriod = db_.lastInsertId();   // straight after the INSERT
-        detail::insertIncome(db_, newPeriod, options.paidOn, "Pay", *pay);
-        result.withPay = payPlan.postWithPay(options.paidOn, newPeriod);   // "with my pay" income comes along
-        
+        const PeriodId newPeriod = db_.lastInsertId(); // straight after the INSERT
+        { // Pressed late? Income that arrived since the pay day moves to the new period (entries follow their dates).
+            auto late = db_.prepare("UPDATE income SET period_id = ?1 WHERE period_id = ?2 AND date >= ?3");
+            late.bind(1, newPeriod).bind(2, closing.id).bind(3, options.paidOn.toString());
+            late.run();
+            result.incomeMoved = db_.changes();
+        }
+        detail::insertIncome(db_, newPeriod, options.paidOn, "Pay", *pay, true);
+        result.withPay = payPlan.postWithPay(options.paidOn, newPeriod); // "with my pay" income comes along
+
         // 5. "Carry forward": the new period starts owing what the old one overspent.
         if (remainder < 0 && settings_.shortfallPolicy() == ShortfallPolicy::CarryForward) {
             Entries entries(db_);
-            entries.addOneOff(options.paidOn, "Overspent last period", -remainder);   // dated on the pay day: the NEW period
+            entries.addOneOff(options.paidOn, "Overspent last period", -remainder); // dated on the pay day: the NEW period
             result.carriedForward = -remainder;
         }
         detail::writeLog(db_, LogKind::Pay,
@@ -256,7 +276,8 @@ namespace pesa {
         tx.commit();
         return done;
     }
-    AutoCoverResult Periods::autoCoverIfNeeded(const Date& today) {
+
+    AutoCoverResult Periods::autoCoverIfNeeded(const Date &today) {
         AutoCoverResult result;
         if (!settings_.autoCoverEnabled() || !current()) return result;
 
@@ -289,6 +310,214 @@ namespace pesa {
         tx.commit();
         return result;
     }
+
+    UndoPaidResult Periods::undoLastPaid(Mode mode) {
+        detail::requireOwnTransactionForPreview(db_, mode);
+        detail::Transaction tx(db_); // Preview: never committed, so everything below is rolled back
+
+        const auto open = current();
+        if (!open) throw Error("There is no open period.");
+        {
+            auto st = db_.prepare("SELECT paid_undoable FROM periods WHERE id = ?");
+            st.bind(1, open->id);
+            st.step();
+            if (st.integer(0) == 0) {
+                throw Error("There is no \"I got paid\" that Pesa can undo. Only the latest pay recorded by this "
+                            "version of Pesa can be undone.");
+            }
+        }
+        // The period that was closed is the one that ended on the day this one started.
+        std::optional<Period> closing;
+        {
+            auto st = db_.prepare(std::string(kSelectPeriod) + "WHERE end_date = ? ORDER BY id DESC LIMIT 1");
+            st.bind(1, open->start.toString());
+            if (st.step()) closing = readPeriod(st);
+        }
+        if (!closing) throw Error("Could not find the period that was closed, so nothing was undone.");
+
+        UndoPaidResult result;
+        result.paidOn = open->start;
+        result.periodStart = closing->start;
+        const auto kind = [](LedgerKind k) { return static_cast<std::int64_t>(k); };
+
+        { // what the pay added to earned
+            auto st = db_.prepare("SELECT COALESCE(SUM(amount), 0) FROM income WHERE period_id = ? AND from_paid = 1");
+            st.bind(1, open->id);
+            st.step();
+            result.payRemoved = st.integer(0);
+        }
+        { // the leftover that moved to savings (+), or the overspend taken from savings (-)
+            auto st = db_.prepare("SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE period_id = ? AND kind = ?");
+            st.bind(1, closing->id).bind(2, kind(LedgerKind::PeriodRemainder));
+            st.step();
+            result.remainderReversed = st.integer(0);
+        }
+
+        // 1. "With my pay" money that went into pots, and the leftover line.
+        db_.prepare("DELETE FROM ledger WHERE period_id = ? AND kind = ?")
+                .bind(1, open->id).bind(2, kind(LedgerKind::AddedToSavings)).run();
+        result.potLinesRemoved = db_.changes();
+        db_.prepare("DELETE FROM ledger WHERE period_id = ? AND kind = ?")
+                .bind(1, closing->id).bind(2, kind(LedgerKind::PeriodRemainder)).run();
+
+        // 2. The "Overspent last period" entry, if carrying forward made one.
+        {
+            std::vector<EntryId> carried;
+            auto st = db_.prepare("SELECT id FROM entries WHERE date = ? AND item_id IS NULL AND name = ?");
+            st.bind(1, open->start.toString()).bind(2, "Overspent last period");
+            while (st.step()) carried.push_back(st.integer(0));
+            for (const EntryId id: carried) {
+                detail::dropExpenseCover(db_, id);
+                db_.prepare("DELETE FROM entries WHERE id = ?").bind(1, id).run();
+            }
+            result.carriedForwardRemoved = !carried.empty();
+            if (!carried.empty()) detail::recalculateDay(db_, open->start);
+        }
+
+        // 3. The pay itself, then whatever you added since moves back to the reopened period.
+        db_.prepare("DELETE FROM income WHERE period_id = ? AND from_paid = 1").bind(1, open->id).run();
+        db_.prepare("UPDATE income SET period_id = ? WHERE period_id = ?").bind(1, closing->id).bind(2, open->id).run();
+        result.addedSinceKept = db_.changes();
+        db_.prepare("UPDATE ledger SET period_id = ? WHERE period_id = ?").bind(1, closing->id).bind(2, open->id).run();
+        result.addedSinceKept += db_.changes();
+
+        // 4. Remove the new period FIRST (only one period may be open), then reopen the old one.
+        db_.prepare("DELETE FROM periods WHERE id = ?").bind(1, open->id).run();
+        db_.prepare("UPDATE periods SET end_date = NULL, remainder = NULL WHERE id = ?").bind(1, closing->id).run();
+
+        detail::writeLog(db_, LogKind::Pay, "Undid \"I got paid\" of " + result.paidOn.toString() +
+                                            ": the period that started " + result.periodStart.toString() +
+                                            " is open again");
+        if (mode == Mode::Apply) tx.commit();
+        return result;
+    }
+
+    PeriodMove Periods::movePeriodStart(const Date &newStart, const Date &today, Mode mode) {
+        detail::requireOwnTransactionForPreview(db_, mode);
+        detail::Transaction tx(db_); // Preview: never committed, so everything below is rolled back
+
+        const Period cur = requireCurrent();
+        if (newStart == cur.start) throw Error("The period already starts on " + newStart.toString() + ".");
+        if (newStart > today) throw Error("A period cannot start in the future.");
+
+        // The period that ended on the day this one started (none for the very first period).
+        std::optional<Period> prev;
+        {
+            auto st = db_.prepare(std::string(kSelectPeriod) + "WHERE end_date = ?");
+            st.bind(1, cur.start.toString());
+            if (st.step()) prev = readPeriod(st);
+        }
+        if (prev && newStart <= prev->start) {
+            throw Error("The earlier period started on " + prev->start.toString() + ", so pick a day after that.");
+        }
+        if (!prev && newStart > cur.start) {
+            throw Error("Nothing comes before the first period, so it can only start earlier than " +
+                        cur.start.toString() + ".");
+        }
+
+        PeriodMove result;
+        result.oldStart = cur.start;
+        result.newStart = newStart;
+
+        // Entries belong to a period by their date, so they follow the new boundary by themselves. Count them.
+        {
+            const Date low = std::min(cur.start, newStart);
+            const Date high = std::max(cur.start, newStart);
+            auto st = db_.prepare("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM entries "
+                                  "WHERE funded_from = 0 AND kind != 3 AND date >= ? AND date < ?");
+            st.bind(1, low.toString()).bind(2, high.toString());
+            st.step();
+            result.entries = static_cast<int>(st.integer(0));
+            result.entriesTotal = st.integer(1);
+        }
+
+        // Income lines are stored with a period, so they have to be sorted again. First the lines that sit on the
+        // old start day (the pay, "with my pay" lines, a starting balance) move with the boundary ...
+        db_.prepare("UPDATE income SET date = ?1 WHERE period_id = ?2 AND date = ?3")
+                .bind(1, newStart.toString()).bind(2, cur.id).bind(3, cur.start.toString()).run();
+
+        if (prev) {
+            // ... then every line of the two periods goes to the one its date falls in. The CASE expression picks
+            // the earlier period for dates before the boundary; the second condition skips lines that stay put.
+            auto sort = db_.prepare(
+                "UPDATE income SET period_id = CASE WHEN date < ?1 THEN ?2 ELSE ?3 END "
+                "WHERE period_id IN (?2, ?3) AND period_id != CASE WHEN date < ?1 THEN ?2 ELSE ?3 END");
+            sort.bind(1, newStart.toString()).bind(2, prev->id).bind(3, cur.id);
+            sort.run();
+            result.incomeLines = db_.changes();
+
+            db_.prepare("UPDATE periods SET end_date = ? WHERE id = ?")
+                    .bind(1, newStart.toString()).bind(2, prev->id).run();
+        }
+        db_.prepare("UPDATE periods SET start_date = ? WHERE id = ?")
+                .bind(1, newStart.toString()).bind(2, cur.id).run();
+
+        if (prev) {
+            // The earlier period ended on a different day, so its leftover changes. Whatever closing it did
+            // (money into a pot, a shortfall taken from savings, a shortfall carried forward) is undone and redone.
+            const Money oldRemainder = prev->remainder.value_or(0);
+            const Money newRemainder = incomeOf(db_, prev->id) - spent(db_, FundedFrom::Earned, prev->start, newStart);
+
+            std::optional<PotId> leftoverPot; // where a positive leftover went
+            bool tookFromSavings = false;
+            {
+                auto st = db_.prepare("SELECT pot_id, amount FROM ledger WHERE period_id = ? AND kind = ?");
+                st.bind(1, prev->id).bind(2, static_cast<std::int64_t>(LedgerKind::PeriodRemainder));
+                while (st.step()) {
+                    if (st.integer(1) > 0) leftoverPot = st.integer(0);
+                    else tookFromSavings = true;
+                }
+            }
+            std::vector<EntryId> carried; // "Overspent last period" entries, dated on the old start
+            {
+                auto st = db_.prepare("SELECT id FROM entries WHERE date = ? AND item_id IS NULL "
+                                      "AND name = 'Overspent last period'");
+                st.bind(1, cur.start.toString());
+                while (st.step()) carried.push_back(st.integer(0));
+            }
+
+            db_.prepare("DELETE FROM ledger WHERE period_id = ? AND kind = ?")
+                    .bind(1, prev->id).bind(2, static_cast<std::int64_t>(LedgerKind::PeriodRemainder)).run();
+            for (const EntryId id: carried) {
+                detail::dropExpenseCover(db_, id);
+                db_.prepare("DELETE FROM entries WHERE id = ?").bind(1, id).run();
+            }
+            if (!carried.empty()) detail::recalculateDay(db_, cur.start);
+
+            if (newRemainder > 0) {
+                const PotId pot = leftoverPot.value_or(detail::mainPotId(db_));
+                detail::insertLedger(db_, newStart, pot, newRemainder, LedgerKind::PeriodRemainder,
+                                     "Paid on " + newStart.toString(), prev->id);
+            } else if (newRemainder < 0) {
+                // Keep the way this period was settled when it closed; if nothing was done, use today's setting.
+                const ShortfallPolicy policy = tookFromSavings ? ShortfallPolicy::TakeFromSavings
+                                               : !carried.empty() ? ShortfallPolicy::CarryForward
+                                               : oldRemainder < 0 ? ShortfallPolicy::Record
+                                                                  : settings_.shortfallPolicy();
+                if (policy == ShortfallPolicy::TakeFromSavings) {
+                    detail::insertLedger(db_, newStart, detail::mainPotId(db_), newRemainder,
+                                         LedgerKind::PeriodRemainder,
+                                         "Overspent in the period that started " + prev->start.toString(), prev->id);
+                } else if (policy == ShortfallPolicy::CarryForward) {
+                    Entries entries(db_);
+                    entries.addOneOff(newStart, "Overspent last period", -newRemainder);
+                }
+            }
+            db_.prepare("UPDATE periods SET remainder = ? WHERE id = ?").bind(1, newRemainder).bind(2, prev->id).run();
+            result.earlierBefore = oldRemainder;
+            result.earlierAfter = newRemainder;
+        }
+
+        detail::writeLog(db_, LogKind::Pay, "Period start moved from " + cur.start.toString() + " to " +
+                                            newStart.toString() + ": " + std::to_string(result.entries) +
+                                            (result.entries == 1 ? " entry" : " entries") + " and " +
+                                            std::to_string(result.incomeLines) +
+                                            (result.incomeLines == 1 ? " income line" : " income lines") +
+                                            " changed period");
+        if (mode == Mode::Apply) tx.commit();
+        return result;
+    }
+
     void Periods::delayPayday(const Date &newPayday, const Date &today) {
         if (settings_.incomeMode() != IncomeMode::Regular) {
             throw Error("Your income is irregular, so there is no payday to delay.");

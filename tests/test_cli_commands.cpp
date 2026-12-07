@@ -534,17 +534,19 @@ TEST_CASE("a rule can take several items and whole categories in one command") {
     s.run("item add Food 60 Tea");
     s.run("item add Food 250 Lunch");
 
-    CHECK(s.run("rule add Commute --days weekdays --items 1,2 --category Food") == 0);
-    CHECK(s.app.rules().find(1)->items.size() == 4);
-    CHECK(s.run("rule add Empty --days daily --category Misc") == 1); // Misc has no items yet
-    CHECK(s.errors().find("has no items yet") != std::string::npos);
+    CHECK(s.run("rule add Commute --days weekdays --items 1,2") == 0);
+    CHECK(s.app.rules().find(1)->items.size() == 2);
+    CHECK(s.run("rule add Both --days daily --items 1 --category Food") == 1); // a rule lists items OR follows a category
+    CHECK(s.errors().find("not both") != std::string::npos);
+    CHECK(s.run("rule add Empty --days daily --category Misc") == 0); // an empty category is fine: items join later
+    CHECK(s.app.rules().find(2)->items.empty());
 
     CHECK(s.run("rule add Bills --monthly 1 --item 3") == 0);
-    CHECK(s.run("rule additem 2 1 4") == 0); // several ids, one command
-    CHECK(s.app.rules().find(2)->items.size() == 3);
-    CHECK(s.run("rule removeitem 2 1 4") == 0);
-    CHECK(s.app.rules().find(2)->items.size() == 1);
-    CHECK(s.run("rule removeitem 2 1") == 1); // not in the rule any more
+    CHECK(s.run("rule additem 3 1 4") == 0); // several ids, one command
+    CHECK(s.app.rules().find(3)->items.size() == 3);
+    CHECK(s.run("rule removeitem 3 1 4") == 0);
+    CHECK(s.app.rules().find(3)->items.size() == 1);
+    CHECK(s.run("rule removeitem 3 1") == 1); // not in the rule any more
 }
 
 TEST_CASE("short-lived categories and items can be set from the command line") {
@@ -636,4 +638,80 @@ TEST_CASE("buying an estimated goal records the real price, however you pay") {
     CHECK(d.run("goal add 6,500 Curtains") == 0);
     CHECK(d.run("goal buy 1 --how earned --price 6,000") == 0);
     CHECK(d.app.goals().list(true)[0].paidAmount == 6000);
+}
+TEST_CASE("a rule can follow a category, leave items out, and take them back") {
+    Session s;
+    s.run("category add Food");
+    s.run("item add Food 60 Tea");
+    s.run("item add Food 250 Lunch");
+    s.run("item add Food 55 Bread");
+
+    CHECK(s.run("rule add All food --days daily --category Food --exclude 2") == 0);
+    CHECK(contains(s.output(), "follows the category 'Food'"));
+    CHECK(contains(s.output(), "All of Food except Lunch"));
+    CHECK(s.app.rules().find(1)->items.size() == 2);
+
+    s.run("item add Food 30 Juice");                    // joins by itself
+    CHECK(s.app.rules().find(1)->items.size() == 3);
+
+    CHECK(s.run("rule exclude 1 4") == 0);              // leave Juice out as well
+    CHECK(s.app.rules().find(1)->items.size() == 2);
+    CHECK(s.run("rule include 1 2 4") == 0);            // both back
+    CHECK(s.app.rules().find(1)->exclusions.empty());
+    CHECK(s.run("rule include 1 2") == 1);              // not excluded
+    CHECK(s.run("rule additem 1 1") == 1);              // a category rule has no list
+    CHECK(contains(s.errors(), "exclude / include"));
+
+    CHECK(s.run("rule add Bad --days daily --exclude 1 --item 1") == 1);   // --exclude needs --category
+    CHECK(s.run("rule add Two --days daily --category Food --category Misc") == 1);
+}
+
+TEST_CASE("rule exclude offers the items to leave out, and ending a rule reminds you of its exclusions") {
+    Session s("2\n");                                   // pick the second item in the list
+    s.run("category add Food");
+    s.run("item add Food 60 Tea");
+    s.run("item add Food 250 Lunch");
+    s.run("rule add All food --days daily --category Food");
+    CHECK(s.run("rule exclude 1") == 0);
+    REQUIRE(s.app.rules().find(1)->exclusions.size() == 1);
+    CHECK(s.app.rules().find(1)->exclusions[0].name == "Lunch");
+
+    s.out.str("");
+    CHECK(s.run("rule end 1 2099-01-01") == 0);
+    CHECK(contains(s.output(), "--exclude 2"));
+}
+
+TEST_CASE("adjust rules with --category still take the category's items as they are today") {
+    Session s;
+    s.run("category add Food");
+    s.run("item add Food 60 Tea");
+    CHECK(s.run("rule adjust 10 Price rise --category Food --from 2099-01-01 --yes") == 0);
+    const auto rule = s.app.rules().find(1);
+    REQUIRE(rule.has_value());
+    CHECK_FALSE(rule->categoryId.has_value());
+    CHECK(rule->items.size() == 1);
+}
+
+TEST_CASE("period list shows the periods, and period move previews, asks, then moves the start") {
+    const auto today = pesa::Date::today();
+    Session s("n\n");                                    // the first move: answer "no" to "Go ahead?"
+    s.app.completeSetup({.mode = pesa::IncomeMode::Regular, .pay = 70000, .payday = today.addDays(10),
+                         .startingBalance = 12000}, today.addDays(-20));
+    CHECK(s.run("paid --amount 70,000 --date " + today.addDays(-5).toString()) == 0);   // pay dated 5 days ago
+    CHECK(contains(s.output(), "now count in the new period"));
+
+    s.out.str("");
+    CHECK(s.run("period list") == 0);
+    CHECK(contains(s.output(), "open"));
+    CHECK(contains(s.output(), "closed"));
+
+    const auto earlier = today.addDays(-8).toString();
+    CHECK(s.run("period move 2 --start " + earlier) == 0);          // asked, said no
+    CHECK(contains(s.output(), "Nothing was changed"));
+    CHECK(s.app.periods().current()->start == today.addDays(-5));
+
+    CHECK(s.run("period move 2 --start " + earlier + " --yes") == 0);
+    CHECK(s.app.periods().current()->start == today.addDays(-8));
+    CHECK(s.run("period move 1 --start " + earlier + " --yes") == 1);   // only the open period moves
+    CHECK(s.run("period move --start " + earlier + " --yes") == 1);     // already starts then
 }

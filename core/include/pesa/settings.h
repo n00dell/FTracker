@@ -34,6 +34,9 @@ namespace pesa {
         std::optional<Date> payday; // Regular: required. Irregular: ignored.
         Money startingBalance = 0; // what you have right now (becomes earned money)
     };
+    // Which "safe to spend" number the dashboard and status show first.
+    enum class Horizon : int { Day = 0, Week = 1, Period = 2 };
+
     // What happens when you press "I got paid" and earned ended the period below zero.
     enum class ShortfallPolicy : int {
         Record          = 0,   // only noted on the closed period
@@ -77,6 +80,17 @@ namespace pesa {
 
         [[nodiscard]] ShortfallPolicy shortfallPolicy() const;   // default: Record
         void                          setShortfallPolicy(ShortfallPolicy policy);
+
+        // ---- safe to spend ----
+        [[nodiscard]] Horizon safeHorizon() const;               // default: Day
+        void                  setSafeHorizon(Horizon horizon);
+
+        // ---- backups ----
+        [[nodiscard]] bool autoBackupEnabled() const;            // default: on (one copy a day, last 7 kept)
+        void               setAutoBackupEnabled(bool enabled);
+        // A folder of your choice (a synced one is fine for BACKUPS). Empty = next to the database.
+        [[nodiscard]] std::optional<std::string> backupFolder() const;
+        void setBackupFolder(const std::optional<std::string> &folder);
 
 
     private:

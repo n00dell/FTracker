@@ -26,6 +26,11 @@ namespace cli {
             out << "  Post today after: " << settings.postAfter().toString() << " (earlier days always post)\n";
             out << "  Auto-cover:       " << (settings.autoCoverEnabled() ? "on" : "off")
                     << " (pays from Main savings when earned runs out)\n";
+            out << "  Safe to spend:    shown " << horizonName(settings.safeHorizon()) << " first ('settings horizon')\n";
+            out << "  Auto-backup:      " << (settings.autoBackupEnabled() ? "on" : "off")
+                    << " (one copy a day when Pesa opens, last 7 kept)\n";
+            out << "  Backup folder:    " << (settings.backupFolder() ? *settings.backupFolder() : "next to the database (default)")
+                    << "\n";
             out << "  If overspent at payday: "
                     << (settings.shortfallPolicy() == pesa::ShortfallPolicy::TakeFromSavings
                             ? "take it from Main savings"
@@ -130,6 +135,39 @@ namespace cli {
             settings.setAutoCoverEnabled(on);
             io.out() << "Auto-cover is " << (on ? "on" : "off") << ".\n";
             if (on) io.out() << "Nothing is ever blocked: Main savings can go below zero, and you are warned when it does.\n";
+            return 0;
+        }
+        if (sub == "horizon") {
+            std::string word;
+            if (const auto text = reader.next()) {
+                word = *text;
+            } else {
+                const auto choice = io.askChoice("Show safe to spend first as",
+                    {"Per day", "Per week", "Whole period"}, static_cast<std::size_t>(settings.safeHorizon()));
+                word = choice == 0 ? "day" : choice == 1 ? "week" : "period";
+            }
+            settings.setSafeHorizon(parseHorizon(word));
+            io.out() << "Safe to spend now leads with the " << horizonName(settings.safeHorizon()) << " figure.\n";
+            return 0;
+        }
+        if (sub == "autobackup") {
+            const bool on = onOff(io, reader, settings.autoBackupEnabled(),
+                                  "Make a backup copy automatically, once a day, when Pesa opens?");
+            settings.setAutoBackupEnabled(on);
+            io.out() << "Auto-backup is " << (on ? "on" : "off") << ".\n";
+            return 0;
+        }
+        if (sub == "backupfolder") {
+            std::string where;
+            if (const auto text = reader.rest()) where = *text;
+            else where = io.askText("Folder for backups (or 'default')", std::string("default"));
+            if (toLower(where) == "default") {
+                settings.setBackupFolder(std::nullopt);
+                io.out() << "Backups go next to the database again.\n";
+            } else {
+                settings.setBackupFolder(where);
+                io.out() << "Backups go in " << where << ". A synced folder is fine for backups, but keep the live database out of it.\n";
+            }
             return 0;
         }
         if (sub == "shortfall") {

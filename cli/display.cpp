@@ -352,8 +352,16 @@ namespace cli {
         });
         for (const pesa::Rule &r: rules) {
             std::string items;
-            for (const auto &item: r.items) items += (items.empty() ? "" : ", ") + item.name;
-            if (items.empty()) items = "(none)";
+            if (r.categoryId) {
+                // A category rule: say so, and name what it leaves out.
+                items = "All of " + r.categoryName;
+                std::string except;
+                for (const auto &item: r.exclusions) except += (except.empty() ? "" : ", ") + item.name;
+                if (!except.empty()) items += " except " + except;
+            } else {
+                for (const auto &item: r.items) items += (items.empty() ? "" : ", ") + item.name;
+                if (items.empty()) items = "(none)";
+            }
             const std::string repeats = r.kind == pesa::RuleKind::Adjust
                                             ? std::string("adjust ") + (r.extra > 0 ? "+" : "") + std::to_string(
                                                   r.extra)
@@ -419,7 +427,6 @@ namespace cli {
         table.print(io);
     }
 
-
     void printStatus(std::ostream &out, const pesa::PeriodSummary &s, pesa::Money savingsTotal, pesa::IncomeMode mode) {
         auto line = [&](const char *label, pesa::Money value) {
             out << "  " << std::left << std::setw(20) << label << std::right << std::setw(12) << formatMoney(value) <<
@@ -447,6 +454,49 @@ namespace cli {
         }
     }
 
+    void printSafeToSpend(std::ostream &out, const pesa::SafeToSpend &s, pesa::Horizon chosen) {
+        out << "Safe to spend, ";
+        if (!s.fixedWindow) out << s.days << (s.days == 1 ? " day" : " days") << " until payday\n";
+        else out << "next " << s.days << " days ("
+                 << (s.late ? "payday has passed, so there is no countdown" : "no payday to count down to") << ")\n";
+
+        auto line = [&](pesa::Horizon h, const std::string &label, pesa::Money value) {
+            out << (h == chosen ? "  > " : "    ") << std::left << std::setw(16) << label << std::right
+                << std::setw(12) << formatMoney(value) << "\n";
+        };
+        line(pesa::Horizon::Day, "Per day", s.perDay);
+        line(pesa::Horizon::Week, "Per week", s.perWeek);
+        line(pesa::Horizon::Period, s.fixedWindow ? "Next " + std::to_string(s.days) + " days" : "Whole period",
+             s.perPeriod);
+
+        out << "    Earned remaining " << formatMoney(s.earnedRemaining) << ", already committed "
+            << formatMoney(s.committed);
+        if (s.committed > 0) {
+            out << " (rules " << formatMoney(s.committedRules) << ", your entries " << formatMoney(s.committedEntries)
+                << ", goals due " << formatMoney(s.committedGoals) << ")";
+        }
+        out << "\n";
+        if (s.overBy > 0) {
+            out << "    What is committed is KES " << formatMoney(s.overBy) << " more than you have left.\n";
+        }
+        out << "    Spent today so far " << formatMoney(s.spentToday) << " ('settings horizon' changes the > line)\n";
+    }
+
+    void printBackups(Console &io, const std::vector<pesa::BackupFile> &backups) {
+        if (backups.empty()) {
+            io.out() << "  No backups yet. Try: backup now\n";
+            return;
+        }
+        Table table({{"#", Table::Align::Right}, {"File", Table::Align::Left, 60}, {"Kind"}, {"Size", Table::Align::Right}});
+        int n = 0;
+        for (const pesa::BackupFile &b: backups) {
+            const char *kind = b.kind == pesa::BackupKind::Automatic ? "automatic"
+                               : b.kind == pesa::BackupKind::BeforeRestore ? "before a restore" : "by hand";
+            table.addRow({std::to_string(++n), b.name, kind, std::to_string((b.bytes + 1023) / 1024) + " KB"});
+        }
+        table.print(io);
+    }
+
     void printPaid(std::ostream &out, const pesa::PaidResult &r) {
         out << "Paid on " << r.paidOn.toString() << ": closed the period that started "
                 << r.periodStart.toString() << ".\n";
@@ -470,6 +520,71 @@ namespace cli {
             out << "  Nothing was left over.\n";
         }
         if (r.nextPayday) out << "  Next payday about " << r.nextPayday->toString() << ".\n";
+        if (r.incomeMoved > 0) {
+            out << "  " << r.incomeMoved << (r.incomeMoved == 1 ? " income line" : " income lines")
+                    << " that arrived on or after this day moved into the new period.\n";
+        }
+    }
+
+    void printPeriods(Console &io, const std::optional<pesa::Period> &current, const std::vector<pesa::Period> &past) {
+        if (!current && past.empty()) {
+            io.out() << "  No periods yet. Run 'setup' first.\n";
+            return;
+        }
+        Table table({
+            {"ID", Table::Align::Right}, {"Starts"}, {"Ends"}, {"Payday expected"},
+            {"Leftover", Table::Align::Right}, {"Status"}
+        });
+        if (current) {
+            table.addRow({
+                             std::to_string(current->id), current->start.toString(), "-",
+                             current->expectedPayday ? current->expectedPayday->toString() : "-", "-", "open"
+                         },
+                         Style::Green);
+        }
+        for (const pesa::Period &p: past) {   // newest first, as history() gives them
+            table.addRow({
+                std::to_string(p.id), p.start.toString(), p.end ? p.end->toString() : "-", "-",
+                p.remainder ? formatMoney(*p.remainder) : "-", "closed"
+            });
+        }
+        table.print(io);
+    }
+
+    void printPeriodMove(std::ostream &out, const pesa::PeriodMove &m, const std::string &headline) {
+        out << "  " << headline << ": the period starts on " << m.newStart.toString() << " instead of "
+                << m.oldStart.toString() << ".\n";
+        const bool earlier = m.newStart < m.oldStart;
+        out << "    " << m.entries << (m.entries == 1 ? " entry" : " entries") << " (KES " << formatMoney(m.entriesTotal)
+                << " from earned) " << (m.entries == 1 ? "moves" : "move") << " "
+                << (earlier ? "into the current period" : "back into the earlier period") << ".\n";
+        out << "    " << m.incomeLines << (m.incomeLines == 1 ? " income line" : " income lines") << " change period.\n";
+        if (m.earlierBefore && m.earlierAfter && *m.earlierBefore != *m.earlierAfter) {
+            out << "    The earlier period's leftover goes from KES " << formatMoney(*m.earlierBefore) << " to KES "
+                    << formatMoney(*m.earlierAfter) << " (savings are corrected to match).\n";
+        }
+    }
+    void printUndoPaid(std::ostream &out, const pesa::UndoPaidResult &u, const std::string &headline) {
+        out << "  " << headline << ": the \"I got paid\" of " << u.paidOn.toString()
+                << " is reversed, and the period that started " << u.periodStart.toString() << " is open again.\n";
+        out << "    Takes KES " << formatMoney(u.payRemoved) << " of pay out of the new period.\n";
+        if (u.remainderReversed > 0) {
+            out << "    Takes KES " << formatMoney(u.remainderReversed)
+                    << " back out of savings (the leftover that was moved).\n";
+        } else if (u.remainderReversed < 0) {
+            out << "    Puts KES " << formatMoney(-u.remainderReversed)
+                    << " back into savings (the overspend that was taken).\n";
+        }
+        if (u.potLinesRemoved > 0) {
+            out << "    " << u.potLinesRemoved << (u.potLinesRemoved == 1 ? " line" : " lines")
+                    << " of \"with my pay\" money that went into a pot " << (u.potLinesRemoved == 1 ? "is" : "are")
+                    << " removed.\n";
+        }
+        if (u.carriedForwardRemoved) out << "    The \"Overspent last period\" entry is removed.\n";
+        if (u.addedSinceKept > 0) {
+            out << "    " << u.addedSinceKept << " income or savings " << (u.addedSinceKept == 1 ? "move" : "moves")
+                    << " you made since stay, and count in the reopened period.\n";
+        }
     }
 
     void printPots(Console &io, const std::vector<pesa::Pot> &pots) {
@@ -517,7 +632,6 @@ namespace cli {
         table.print(io);
         io.out() << "  Total " << formatMoney(total) << "\n";
     }
-
 
     void printGoals(Console &io, const std::vector<pesa::GoalStatus> &goals) {
         if (goals.empty()) {
@@ -589,50 +703,51 @@ namespace cli {
         }
         table.print(io);
     }
+
     void printDebts(Console &io, const std::vector<pesa::Debt> &debts) {
-    if (debts.empty()) {
-        io.out() << "  No debts. Try: debt add owed 10,000 Joe --lent-now\n";
-        return;
-    }
-    Table table({
-        {"ID", Table::Align::Right}, {"Kind"}, {"Who"}, {"Total", Table::Align::Right},
-        {"Paid", Table::Align::Right}, {"Left", Table::Align::Right}, {"Plan"}, {"Status"}
-    });
-    for (const pesa::Debt &d: debts) {
-        std::string plan = "no plan";
-        if (d.nextDue || d.usualPayment) {
-            plan = pesa::frequencyName(d.frequency);
-            if (d.usualPayment) plan += ", " + formatMoney(*d.usualPayment);
-            if (d.nextDue) plan += ", next " + d.nextDue->toString();
+        if (debts.empty()) {
+            io.out() << "  No debts. Try: debt add owed 10,000 Joe --lent-now\n";
+            return;
         }
-        table.addRow({
-                         std::to_string(d.id),
-                         d.direction == pesa::DebtDirection::OwedToYou ? "owed to you" : "you owe",
-                         d.who, formatMoney(d.total), formatMoney(d.paid), formatMoney(d.balanceLeft()),
-                         d.isSettled() ? "-" : plan, d.isSettled() ? "settled" : ""
-                     },
-                     d.isSettled() ? Style::Dim
-                     : d.direction == pesa::DebtDirection::OwedToYou ? Style::Green : Style::Yellow);
+        Table table({
+            {"ID", Table::Align::Right}, {"Kind"}, {"Who"}, {"Total", Table::Align::Right},
+            {"Paid", Table::Align::Right}, {"Left", Table::Align::Right}, {"Plan"}, {"Status"}
+        });
+        for (const pesa::Debt &d: debts) {
+            std::string plan = "no plan";
+            if (d.nextDue || d.usualPayment) {
+                plan = pesa::frequencyName(d.frequency);
+                if (d.usualPayment) plan += ", " + formatMoney(*d.usualPayment);
+                if (d.nextDue) plan += ", next " + d.nextDue->toString();
+            }
+            table.addRow({
+                             std::to_string(d.id),
+                             d.direction == pesa::DebtDirection::OwedToYou ? "owed to you" : "you owe",
+                             d.who, formatMoney(d.total), formatMoney(d.paid), formatMoney(d.balanceLeft()),
+                             d.isSettled() ? "-" : plan, d.isSettled() ? "settled" : ""
+                         },
+                         d.isSettled() ? Style::Dim
+                         : d.direction == pesa::DebtDirection::OwedToYou ? Style::Green : Style::Yellow);
+        }
+        table.print(io);
     }
-    table.print(io);
-}
 
-void printDebtPosition(Console &io, const pesa::DebtPosition &p) {
-    if (p.owedToYou == 0 && p.youOwe == 0) return;
-    io.out() << "  Owed to you " << formatMoney(p.owedToYou) << ", you owe " << formatMoney(p.youOwe)
-            << ": net " << (p.net() > 0 ? "+" : "") << formatMoney(p.net())
-            << ". (Information only: it is not counted in earned or savings until money moves.)\n";
-}
+    void printDebtPosition(Console &io, const pesa::DebtPosition &p) {
+        if (p.owedToYou == 0 && p.youOwe == 0) return;
+        io.out() << "  Owed to you " << formatMoney(p.owedToYou) << ", you owe " << formatMoney(p.youOwe)
+                << ": net " << (p.net() > 0 ? "+" : "") << formatMoney(p.net())
+                << ". (Information only: it is not counted in earned or savings until money moves.)\n";
+    }
 
-void printDebtPayments(Console &io, const std::vector<pesa::DebtPayment> &payments) {
-    if (payments.empty()) {
-        io.out() << "  No payments yet.\n";
-        return;
+    void printDebtPayments(Console &io, const std::vector<pesa::DebtPayment> &payments) {
+        if (payments.empty()) {
+            io.out() << "  No payments yet.\n";
+            return;
+        }
+        Table table({{"Date"}, {"Amount", Table::Align::Right}, {"Pot"}, {"Note"}});
+        for (const pesa::DebtPayment &p: payments) {
+            table.addRow({p.date.toString(), formatMoney(p.amount), p.potName, p.note});
+        }
+        table.print(io);
     }
-    Table table({{"Date"}, {"Amount", Table::Align::Right}, {"Pot"}, {"Note"}});
-    for (const pesa::DebtPayment &p: payments) {
-        table.addRow({p.date.toString(), formatMoney(p.amount), p.potName, p.note});
-    }
-    table.print(io);
-}
 } // namespace cli

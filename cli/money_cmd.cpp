@@ -28,12 +28,21 @@ namespace cli {
     } // namespace
 
     int runStatus(Context &ctx, const Args &args) {
-        if (args.size() > 1) {
+        // --horizon changes which figure leads for this one run; 'settings horizon' makes it permanent.
+        Args rest = args;
+        const auto horizonText = takeOption(rest, "--horizon");
+        if (rest.size() > 1) {
             printUsage(ctx.io);
             return 2;
         }
-        printStatus(ctx.io.out(), ctx.app.periods().summary(pesa::Date::today()), ctx.app.savings().total(),
+        const pesa::Date today = pesa::Date::today();
+        // parseHorizon throws a friendly pesa::Error ("Use day, week or period.") on a bad word.
+        const pesa::Horizon horizon = horizonText ? parseHorizon(*horizonText) : ctx.app.settings().safeHorizon();
+
+        printStatus(ctx.io.out(), ctx.app.periods().summary(today), ctx.app.savings().total(),
                     ctx.app.settings().incomeMode());
+        ctx.io.out() << "\n";
+        printSafeToSpend(ctx.io.out(), ctx.app.planner().safeToSpend(today), horizon);
         if (const int issues = ctx.app.log().issueCount(); issues > 0) {
             ctx.io.out() << "  " << issues << (issues == 1 ? " issue" : " issues") <<
                     " in the log. See 'log issues'.\n";
@@ -56,6 +65,8 @@ namespace cli {
         auto &periods = ctx.app.periods();
 
         Args rest = args;
+        const bool undo = takeFlag(rest, "--undo");
+        const bool yes = takeFlag(rest, "--yes");
         const auto dateText = takeOption(rest, "--date");
         const auto amountText = takeOption(rest, "--amount");
         const auto nextText = takeOption(rest, "--next");
@@ -63,6 +74,19 @@ namespace cli {
         if (rest.size() > 1) {
             printUsage(io);
             return 2;
+        }
+
+        if (undo) {
+            // Same pattern as every change that reaches back: preview, ask, then do it.
+            // The preview itself throws a plain-words Error when there is nothing Pesa can undo.
+            printUndoPaid(io.out(), periods.undoLastPaid(pesa::Mode::Preview), "This would undo");
+            if (!yes && !io.askYesNo("Go ahead?", false)) {
+                io.out() << "Nothing was changed.\n";
+                return 0;
+            }
+            periods.undoLastPaid();
+            io.out() << "Undone.\n";
+            return 0;
         }
         const bool guided = !dateText && !amountText && !nextText && !potText; // a bare 'paid' asks
 
@@ -82,6 +106,9 @@ namespace cli {
         if (potText) options.leftoverPot = potRef(ctx, *potText);
 
         printPaid(io.out(), periods.markPaid(options));
+        if (options.paidOn < today) {
+            io.out() << "  Pay was dated " << options.paidOn.toString() << ", so entries and income from that day on now count in the new period.\n";
+        }
         return 0;
     }
 

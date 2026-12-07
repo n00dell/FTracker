@@ -104,6 +104,18 @@ namespace cli {
     // }
     std::string formatMoney(pesa::Money amount) { return pesa::formatMoney(amount); }
 
+    pesa::Horizon parseHorizon(std::string_view text) {
+        const std::string t = toLower(std::string(text));
+        if (t == "day") return pesa::Horizon::Day;
+        if (t == "week") return pesa::Horizon::Week;
+        if (t == "period") return pesa::Horizon::Period;
+        throw pesa::Error("Use day, week or period.");
+    }
+
+    std::string horizonName(pesa::Horizon horizon) {
+        return horizon == pesa::Horizon::Week ? "week" : horizon == pesa::Horizon::Period ? "period" : "day";
+    }
+
     std::size_t displayWidth(std::string_view text) {
         std::size_t width = 0;
         for (const char c: text) {

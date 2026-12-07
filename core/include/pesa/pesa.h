@@ -20,6 +20,8 @@
 #include <pesa/daily_job.h>
 #include <pesa/periods.h>
 #include <pesa/savings.h>
+#include <pesa/planner.h>
+#include <pesa/backups.h>
 #include <filesystem>
 #include <memory>
 
@@ -91,6 +93,12 @@ namespace pesa {
 
         Income&           income();
         const Income&     income() const;
+
+        Planner&          planner();
+        const Planner&    planner() const;
+
+        Backups&          backups();
+        const Backups&    backups() const;
         Debts&            debts();
         const Debts&      debts() const;
 

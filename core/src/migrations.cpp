@@ -474,6 +474,24 @@ Migration{13, R"sql(
         );
         CREATE INDEX idx_debt_payments_debt ON debt_payments(debt_id);
     )sql"},
+            // Undo for "I got paid".
+        //  - periods.paid_undoable: 1 on a period that "I got paid" opened, so only a pay Pesa itself
+        //    recorded (and so knows how to reverse) can be undone.
+        //  - income.from_paid: 1 on the income lines "I got paid" created (the pay and the "with my pay"
+        //    income), so undoing removes those and keeps money you added by hand.
+Migration{15, R"sql(
+        ALTER TABLE periods ADD COLUMN paid_undoable INTEGER NOT NULL DEFAULT 0 CHECK (paid_undoable IN (0, 1));
+        ALTER TABLE income  ADD COLUMN from_paid     INTEGER NOT NULL DEFAULT 0 CHECK (from_paid IN (0, 1));
+    )sql"},
+            Migration{16, R"sql(
+        ALTER TABLE rules ADD COLUMN category_id INTEGER REFERENCES categories(id);
+
+        CREATE TABLE rule_exclusions (
+            rule_id INTEGER NOT NULL REFERENCES rules(id),
+            item_id INTEGER NOT NULL REFERENCES items(id),
+            PRIMARY KEY (rule_id, item_id)
+        );
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

@@ -96,8 +96,13 @@ int runRule(Context& ctx, const Args& args) {
     std::vector<pesa::ItemId> itemIds;
     while (const auto text = takeOption(rest, "--item"))  addItemIds(itemIds, *text);
     while (const auto text = takeOption(rest, "--items")) addItemIds(itemIds, *text);
-    while (const auto text = takeOption(rest, "--category")) addCategoryItems(ctx, itemIds, categoryRef(ctx, *text));
-    removeDuplicates(itemIds);
+    // --category: words are kept for now. `rule add` makes the rule FOLLOW the category; the other commands
+    // below (adjust, additem, removeitem) only want the items it has right now (see after `sub`).
+    std::vector<std::string> categoryWords;
+    while (const auto text = takeOption(rest, "--category")) categoryWords.push_back(*text);
+    // --exclude 3,5: items of that category the rule must skip.
+    std::vector<pesa::ItemId> excludeIds;
+    while (const auto text = takeOption(rest, "--exclude")) addItemIds(excludeIds, *text);
 
     const std::string sub = rest.size() >= 2
         ? rest[1]
@@ -106,13 +111,29 @@ int runRule(Context& ctx, const Args& args) {
                                          {"See when a rule will post", "preview"},
                                          {"Rename a rule", "rename"}, {"Add items to a rule", "additem"},
                                          {"Remove items from a rule", "removeitem"},
+                                         {"Leave items out of a category rule", "exclude"},
+                                         {"Put excluded items back", "include"},
                                          {"End a rule on a date", "end"}, {"Pause a rule", "deactivate"},
                                          {"Resume a rule", "activate"}, {"Delete a rule", "delete"},
                                          {"Restore a deleted rule", "restore"}});
     ArgReader reader(rest, 2);
 
+    // Only `rule add` can follow a category. For adjust / additem / removeitem a category still means
+    // "the items it holds today", because those rules keep a fixed list.
+    if (sub != "add") {
+        for (const std::string& word : categoryWords) addCategoryItems(ctx, itemIds, categoryRef(ctx, word));
+    }
+    removeDuplicates(itemIds);
+    removeDuplicates(excludeIds);
+
     if (sub == "add") {
         bool guided = false;   // anything missing -> we ask for it
+
+        if (categoryWords.size() > 1) throw pesa::Error("A rule can follow only one category.");
+        std::optional<pesa::CategoryId> category;
+        if (!categoryWords.empty()) category = categoryRef(ctx, categoryWords[0]);
+        if (category && !itemIds.empty()) throw pesa::Error("Use either --item/--items or --category, not both.");
+        if (!excludeIds.empty() && !category) throw pesa::Error("--exclude only works together with --category.");
 
         const auto typed = reader.rest();
         std::string name;
@@ -131,7 +152,7 @@ int runRule(Context& ctx, const Args& args) {
             schedule = askSchedule(io);
         }
 
-        if (itemIds.empty()) { guided = true; itemIds = pickItems(ctx, "Which items does it post"); }
+        if (itemIds.empty() && !category) { guided = true; itemIds = pickItems(ctx, "Which items does it post"); }
 
         pesa::Date from = pesa::Date::today();
         if (fromOption) from = parseDate(*fromOption);
@@ -142,9 +163,17 @@ int runRule(Context& ctx, const Args& args) {
         else if (guided && io.askYesNo("Does it stop on a set date?", false)) to = io.askDate("Last day it applies");
 
         const auto id = rules.add({.name = name, .schedule = schedule, .effectiveFrom = from,
-                                   .effectiveTo = to, .itemIds = itemIds});
-        io.out() << "Added rule #" << id << " with " << itemIds.size() << (itemIds.size() == 1 ? " item" : " items") << ".\n\n";
-        printRules(io, {requireRule(ctx, id)});
+                                   .effectiveTo = to, .itemIds = itemIds,
+                                   .categoryId = category, .excludedItemIds = excludeIds});
+        const auto made = requireRule(ctx, id);
+        if (category) {
+            io.out() << "Added rule #" << id << ". It follows the category '" << made.categoryName << "' ("
+                     << made.items.size() << (made.items.size() == 1 ? " item" : " items")
+                     << " now). Items added to that category later join it automatically.\n\n";
+        } else {
+            io.out() << "Added rule #" << id << " with " << itemIds.size() << (itemIds.size() == 1 ? " item" : " items") << ".\n\n";
+        }
+        printRules(io, {made});
         return 0;
     }
     if (sub == "adjust") {
@@ -260,11 +289,44 @@ int runRule(Context& ctx, const Args& args) {
         printRules(io, {requireRule(ctx, id)});
         return 0;
     }
+    if (sub == "exclude" || sub == "include") {
+        const bool excluding = sub == "exclude";
+        const auto id = ruleIdArg(ctx, reader, pesa::Visibility::IncludeInactive,
+                                  excluding ? "Leave items out of which rule" : "Put items back into which rule",
+                                  [](const pesa::Rule& r) { return r.categoryId.has_value(); });
+        const auto rule = requireRule(ctx, id);
+        std::vector<pesa::ItemId> chosen = itemIds;                      // from --item / --items
+        while (const auto text = reader.next()) addItemIds(chosen, *text);  // rule exclude 2 5 7   or   rule exclude 2 5,7
+        if (chosen.empty()) {
+            // Offer what makes sense: the items it posts now (to leave one out), or the excluded ones (to bring one back).
+            const auto& pool = excluding ? rule.items : rule.exclusions;
+            if (pool.empty()) {
+                throw pesa::Error(excluding ? "Every item of '" + rule.categoryName + "' is already left out."
+                                            : "Nothing is left out of this rule.");
+            }
+            std::vector<std::string> names;
+            for (const auto& item : pool) names.push_back(item.name);
+            chosen.push_back(pool[io.askChoice(excluding ? "Leave out which item" : "Put back which item", names)].id);
+        }
+        removeDuplicates(chosen);
+        if (excluding) rules.excludeItems(id, chosen); else rules.includeItems(id, chosen);
+        io.out() << (excluding ? "Left out. " : "Put back. ") << "Entries already posted are not touched.\n\n";
+        printRules(io, {requireRule(ctx, id)});
+        return 0;
+    }
     if (sub == "end") {
         const auto id = ruleIdArg(ctx, reader, pesa::Visibility::IncludeInactive, "End which rule");
         const auto text = reader.next();
+        const auto rule = requireRule(ctx, id);
         rules.endOn(id, text ? parseDate(*text) : io.askDate("Last day it applies"));
         io.out() << "Done. To change WHEN something posts, end the old rule and add a new one from a new date.\n";
+        if (rule.categoryId && !rule.exclusions.empty()) {
+            // Exclusions belong to the old rule, so say how to repeat them on the new one.
+            std::string ids;
+            for (const auto& item : rule.exclusions) ids += (ids.empty() ? "" : ",") + std::to_string(item.id);
+            io.out() << "Note: this rule leaves out some items. A replacement needs the same: "
+                        "--category \"" << rule.categoryName << "\" --exclude " << ids << "\n";
+        }
         return 0;
     }
     if (sub == "deactivate") {

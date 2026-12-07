@@ -56,7 +56,12 @@ namespace pesa {
         Schedule schedule; // an adjust rule always has "every day"
         Date effectiveFrom;
         std::optional<Date> effectiveTo; // last day it applies; empty = never ends
-        std::vector<RuleItem> items; // the items it covers (deleted items are left out)
+        std::vector<RuleItem> items; // the items it covers RIGHT NOW (deleted items are left out)
+        // Set when the rule follows a whole category: `items` is then worked out from the category
+        // every time, so items added to it later join the rule by themselves.
+        std::optional<CategoryId> categoryId;
+        std::string categoryName; // empty unless categoryId is set
+        std::vector<RuleItem> exclusions; // category items the rule skips (category rules only)
         bool isActive = true; // false = paused
         bool isDeleted = false;
         RuleKind kind = RuleKind::Charge;
@@ -74,6 +79,10 @@ namespace pesa {
         std::vector<ItemId> itemIds;
         RuleKind kind = RuleKind::Charge;
         Money extra = 0;
+        // A charge rule can follow a category instead of listing items (then itemIds must be empty).
+        // These two stay LAST so older designated initialisers such as {.name = .., .extra = ..} still compile.
+        std::optional<CategoryId> categoryId;
+        std::vector<ItemId> excludedItemIds; // only with categoryId: items of that category to opt out
     };
 
     // Created and owned by Pesa. Use it through app.rules().
@@ -105,6 +114,11 @@ namespace pesa {
         // Several items in one step: all of them, or none (a bad id changes nothing).
         void   addItems(RuleId id, std::span<const ItemId> items);
         void   removeItems(RuleId id, std::span<const ItemId> items);
+
+        // Category rules only. Opt items of the rule's category out of it, or back in. All or nothing.
+        // (A rule that lists its own items uses addItems/removeItems instead.)
+        void excludeItems(RuleId id, std::span<const ItemId> items);
+        void includeItems(RuleId id, std::span<const ItemId> items);
         void remove(RuleId id); // soft delete: hides it, keeps the row
         void restore(RuleId id); // undo a delete (fails if the name is taken again)
 
