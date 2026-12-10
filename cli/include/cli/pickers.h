@@ -24,6 +24,12 @@ namespace cli {
                           pesa::Visibility show, const std::string &label,
                           const ItemFilter &filter = {});
 
+    // An earned wallet typed as an id or a name ("M-Pesa"). Savings pots are refused: use their own commands.
+    pesa::PotId walletRef(Context &ctx, const std::string &text);
+
+    // A numbered list of the earned wallets. `preselect` is chosen if the person just presses Enter.
+    pesa::PotId pickWallet(Context &ctx, const std::string &label, std::optional<pesa::PotId> preselect = std::nullopt);
+
     pesa::EntryId pickEntry(Context &ctx, const pesa::Date &date); // from one day's entries
     pesa::RuleId pickRule(Context &ctx, pesa::Visibility show, const std::string &label,
                           const RuleFilter &filter = {});

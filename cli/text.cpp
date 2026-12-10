@@ -104,6 +104,22 @@ namespace cli {
     // }
     std::string formatMoney(pesa::Money amount) { return pesa::formatMoney(amount); }
 
+    int parsePercentBasisPoints(std::string_view text) {
+        std::string t(text);
+        if (!t.empty() && t.back() == '%') t.pop_back();
+        const auto dot = t.find('.');
+        const std::string whole = t.substr(0, dot);
+        std::string fraction = dot == std::string::npos ? "" : t.substr(dot + 1);
+        if (fraction.size() > 2) throw pesa::Error("Use at most two decimals, for example 1.25.");
+        while (fraction.size() < 2) fraction += '0'; // "5" after the dot means 50 hundredths
+        const auto w = parseInt(whole.empty() ? "0" : whole);
+        const auto f = parseInt(fraction);
+        if (!w || !f || *w < 0 || *f < 0 || *w > 100) {
+            throw pesa::Error("A percentage looks like 1.5 or 1.5%, got '" + std::string(text) + "'.");
+        }
+        return static_cast<int>(*w * 100 + *f);
+    }
+
     pesa::Horizon parseHorizon(std::string_view text) {
         const std::string t = toLower(std::string(text));
         if (t == "day") return pesa::Horizon::Day;

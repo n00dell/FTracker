@@ -74,9 +74,10 @@ namespace pesa::detail {
         const RestorePointId id = db.lastInsertId();
 
         db.prepare("INSERT INTO rp_entries(restore_point_id, id, date, item_id, category_id, name, amount, "
-                    "original_amount, kind, funded_from, rule_id, skip_id) "
+                    "original_amount, kind, funded_from, rule_id, skip_id, pot_id, fee_for) "
                     "SELECT ?1, id, date, item_id, category_id, name, amount, original_amount, kind, "
-                    "funded_from, rule_id, skip_id FROM entries WHERE date BETWEEN ?2 AND ?3")
+                    "funded_from, rule_id, skip_id, pot_id, fee_for FROM entries "
+                    "WHERE date BETWEEN ?2 AND ?3 ORDER BY id")
                 .bind(1, id).bind(2, from.toString()).bind(3, to.toString()).run();
         db.prepare("INSERT INTO rp_rules(restore_point_id, rule_id, is_active, is_deleted, effective_to) "
                     "SELECT ?1, id, is_active, is_deleted, effective_to FROM rules")

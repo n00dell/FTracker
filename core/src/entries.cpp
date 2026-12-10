@@ -6,6 +6,7 @@
 #include "log_sql.h"
 #include "money_sql.h"
 #include "util.h"
+#include "wallet_sql.h"
 
 namespace pesa {
     namespace {
@@ -36,41 +37,79 @@ namespace pesa {
             return UsableItem{st.text(0), st.integer(1), st.integer(2)};
         }
 
-        // Changes where an entry is paid from and keeps the ledger in step. It writes no log line:
+        // The wallet an earned entry is paid from: the one you named, else the default. Money paid from
+        // savings has no wallet, and naming one is a mistake worth reporting.
+        std::optional<PotId> resolveWallet(detail::Database &db, FundedFrom fund, std::optional<PotId> chosen) {
+            if (fund == FundedFrom::Savings) {
+                if (chosen) throw Error("A wallet is for money paid from earned. Leave the wallet out, or pay it from earned.");
+                return std::nullopt;
+            }
+            const PotId id = chosen.value_or(detail::defaultWalletId(db));
+            detail::requireWallet(db, id); // throws for a savings pot or an unknown id
+            return id;
+        }
+
+        void bindWallet(detail::Statement &st, int index, std::optional<PotId> wallet) {
+            if (wallet) st.bind(index, *wallet);
+            else st.bindNull(index);
+        }
+
+        // " (+ KES 7 fee, M-Pesa)" for the log line, or nothing.
+        std::string feeNote(detail::Database &db, Money fee, std::optional<PotId> wallet) {
+            if (fee <= 0 || !wallet) return "";
+            return " (+ " + kes(fee) + " fee, " + detail::requireWallet(db, *wallet) + ")";
+        }
+
+        // A fee line is made by its entry and changes with it, never by hand.
+        void rejectFeeLine(const Entry &entry) {
+            if (entry.feeFor) {
+                throw Error("'" + entry.name + "' is a transaction fee. It follows the entry it belongs to: "
+                            "change or delete that entry instead.");
+            }
+        }
+
+        // Changes where an entry is paid from and keeps the ledger (and the fee line) in step. It writes no log line:
         // each caller describes what happened in its own words (one line, not one per entry).
         void changeFund(detail::Database &db, EntryId id, FundedFrom fund) {
-            db.prepare("UPDATE entries SET funded_from = ? WHERE id = ?")
-                    .bind(1, static_cast<std::int64_t>(fund))
-                    .bind(2, id)
-                    .run();
+            // Paid from earned: the default wallet. Paid from savings: no wallet at all (NULL).
+            auto update = db.prepare("UPDATE entries SET funded_from = ?, pot_id = ? WHERE id = ?");
+            update.bind(1, static_cast<std::int64_t>(fund));
+            bindWallet(update, 2, fund == FundedFrom::Earned ? std::optional<PotId>(detail::defaultWalletId(db))
+                                                              : std::nullopt);
+            update.bind(3, id).run();
             detail::syncExpenseCover(db, id);
+            detail::syncFee(db, id);
         }
     } // namespace
 
     EntryId Entries::addFromItem(const Date &date, ItemId itemId, std::optional<Money> amount,
-                                 FundedFrom fund) {
+                                 FundedFrom fund, std::optional<PotId> wallet) {
         if (amount) detail::requirePositive(*amount);
 
         detail::Transaction tx(db_);
         const UsableItem item = loadUsableItem(db_, itemId);
+        const std::optional<PotId> pot = resolveWallet(db_, fund, wallet);
         const Money value = amount.value_or(item.defaultAmount);
 
         detail::ensureDay(db_, date);
-        db_.prepare("INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .bind(1, date.toString())
+        auto insert = db_.prepare("INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from, pot_id) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        insert.bind(1, date.toString())
                 .bind(2, itemId)
                 .bind(3, item.categoryId)
                 .bind(4, item.name)
                 .bind(5, value)
                 .bind(6, static_cast<std::int64_t>(EntryKind::Added))
-                .bind(7, static_cast<std::int64_t>(fund))
-                .run();
+                .bind(7, static_cast<std::int64_t>(fund));
+        bindWallet(insert, 8, pot);
+        insert.run();
         const EntryId id = db_.lastInsertId(); // read it straight after the INSERT
 
         detail::syncExpenseCover(db_, id);
+        const Money fee = detail::syncFee(db_, id);
         detail::recalculateDay(db_, date);
-        detail::writeLog(db_, LogKind::Manual, "Added " + item.name + ": " + kes(value) + " on " + date.toString());
+        detail::writeLog(db_, LogKind::Manual, "Added " + item.name + ": " + kes(value) + " on " + date.toString() +
+                                               feeNote(db_, fee, pot));
         if (fund == FundedFrom::Savings) {
             detail::writeLog(db_, LogKind::Savings, item.name + ": " + kes(value) + " paid from Main savings");
         }
@@ -78,25 +117,31 @@ namespace pesa {
         return id;
     }
 
-    EntryId Entries::addOneOff(const Date &date, std::string_view rawName, Money amount, FundedFrom fund) {
+    EntryId Entries::addOneOff(const Date &date, std::string_view rawName, Money amount, FundedFrom fund,
+                               std::optional<PotId> wallet) {
         const std::string name = detail::cleanName(rawName, kEmptyName);
         detail::requirePositive(amount);
 
         detail::Transaction tx(db_);
+        const std::optional<PotId> pot = resolveWallet(db_, fund, wallet);
         detail::ensureDay(db_, date);
         // No item_id and no category_id: both stay NULL, which is what marks a one-off.
-        db_.prepare("INSERT INTO entries(date, name, amount, kind, funded_from) VALUES (?, ?, ?, ?, ?)")
-                .bind(1, date.toString())
+        auto insert = db_.prepare("INSERT INTO entries(date, name, amount, kind, funded_from, pot_id) "
+                                  "VALUES (?, ?, ?, ?, ?, ?)");
+        insert.bind(1, date.toString())
                 .bind(2, name)
                 .bind(3, amount)
                 .bind(4, static_cast<std::int64_t>(EntryKind::Added))
-                .bind(5, static_cast<std::int64_t>(fund))
-                .run();
+                .bind(5, static_cast<std::int64_t>(fund));
+        bindWallet(insert, 6, pot);
+        insert.run();
         const EntryId id = db_.lastInsertId();
 
         detail::syncExpenseCover(db_, id);
+        const Money fee = detail::syncFee(db_, id);
         detail::recalculateDay(db_, date);
-        detail::writeLog(db_, LogKind::Manual, "Added one-off " + name + ": " + kes(amount) + " on " + date.toString());
+        detail::writeLog(db_, LogKind::Manual, "Added one-off " + name + ": " + kes(amount) + " on " + date.toString() +
+                                               feeNote(db_, fee, pot));
         if (fund == FundedFrom::Savings) {
             detail::writeLog(db_, LogKind::Savings, name + ": " + kes(amount) + " paid from Main savings");
         }
@@ -110,6 +155,7 @@ namespace pesa {
         detail::Transaction tx(db_);
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
+        rejectFeeLine(*entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->amount == amount) return; // nothing changes, so it is not "edited" (and not logged)
 
@@ -126,6 +172,7 @@ namespace pesa {
             db_.prepare("UPDATE entries SET amount = ? WHERE id = ?").bind(1, amount).bind(2, id).run();
         }
         detail::syncExpenseCover(db_, id);
+        detail::syncFee(db_, id); // a new amount can fall in another fee band
         detail::recalculateDay(db_, entry->date);
         detail::writeLog(db_, LogKind::Edit, "Edited " + entry->name + " (" + entry->date.toString() + "): " +
                                              formatMoney(entry->amount) + " -> " + formatMoney(amount));
@@ -136,6 +183,7 @@ namespace pesa {
         detail::Transaction tx(db_);
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
+        rejectFeeLine(*entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->fund == fund) return; // already there: nothing to change or log
 
@@ -144,16 +192,38 @@ namespace pesa {
         detail::writeLog(db_, LogKind::Savings,
                          entry->name + " (" + entry->date.toString() + "): " +
                          (fund == FundedFrom::Savings ? "paid from Main savings" : "moved back to earned"));
-        tx.commit(); // the day's saved total does not depend on funding, so no recalculation
+        detail::recalculateDay(db_, entry->date); // the fee line comes or goes with the funding
+        tx.commit();
+    }
+
+    void Entries::setWallet(EntryId id, PotId wallet) {
+        detail::Transaction tx(db_);
+        const auto entry = find(id);
+        if (!entry) throw Error(noEntry(id));
+        rejectFeeLine(*entry);
+        if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
+        if (entry->fund != FundedFrom::Earned) {
+            throw Error("'" + entry->name + "' is paid from savings. Move it back to earned before choosing a wallet.");
+        }
+        const std::string name = detail::requireWallet(db_, wallet);
+        if (entry->potId == wallet) return; // already there
+
+        db_.prepare("UPDATE entries SET pot_id = ? WHERE id = ?").bind(1, wallet).bind(2, id).run();
+        const Money fee = detail::syncFee(db_, id);
+        detail::recalculateDay(db_, entry->date);
+        detail::writeLog(db_, LogKind::Edit, entry->name + " (" + entry->date.toString() + "): paid from " + name +
+                                             feeNote(db_, fee, wallet));
+        tx.commit();
     }
 
     void Entries::remove(EntryId id) {
         detail::Transaction tx(db_);
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
+        rejectFeeLine(*entry);
 
         detail::dropExpenseCover(db_, id); // deleting an entry paid from savings refunds the pot
-        db_.prepare("DELETE FROM entries WHERE id = ?").bind(1, id).run();
+        db_.prepare("DELETE FROM entries WHERE id = ?").bind(1, id).run(); // its fee line goes with it (ON DELETE CASCADE)
         detail::recalculateDay(db_, entry->date);
         detail::writeLog(db_, LogKind::Manual, "Deleted " + entry->name + ": " + kes(entry->amount) + " on " +
                                                entry->date.toString());
@@ -171,6 +241,7 @@ namespace pesa {
         for (const EntryId id: ids) {
             const auto entry = find(id);
             if (!entry) throw Error(noEntry(id));
+            rejectFeeLine(*entry);
             if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
             if (entry->fund == FundedFrom::Savings) continue; // already covered
             changeFund(db_, id, FundedFrom::Savings);

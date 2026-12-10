@@ -107,7 +107,8 @@ int runIncome(Context& ctx, const Args& args) {
         const auto labelText = reader.rest();
         const pesa::Money amount = amountText ? parseAmount(*amountText) : io.askAmount("Amount (KES)");
         const std::string label = labelText ? *labelText : io.askText("Who is it from");
-        periods.addIncome(today, label, amount);
+        // --pot here is an earned wallet. (For 'income source add' it is a savings pot, as before.)
+        periods.addIncome(today, label, amount, potText ? std::optional(walletRef(ctx, *potText)) : std::nullopt);
         io.out() << "Added.\n\n";
         printIncome(io, periods.income());
         return 0;

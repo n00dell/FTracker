@@ -115,7 +115,7 @@ namespace pesa {
             {"pots.csv",
                 "SELECT p.name AS pot, CASE p.kind WHEN 0 THEN 'open' WHEN 1 THEN 'locked' ELSE 'tied' END AS kind, "
                 "COALESCE((SELECT SUM(l.amount) FROM ledger l WHERE l.pot_id = p.id), 0) AS balance "
-                "FROM pots p ORDER BY p.is_main DESC, p.sort_order, p.id"},
+                "FROM pots p WHERE p.pool = 0 ORDER BY p.is_main DESC, p.sort_order, p.id"},
             {"income.csv",
                 "SELECT i.date AS date, i.label AS label, i.amount AS amount, p.start_date AS period_start "
                 "FROM income i JOIN periods p ON p.id = i.period_id ORDER BY i.date, i.id"},

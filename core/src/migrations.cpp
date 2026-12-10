@@ -492,6 +492,51 @@ Migration{15, R"sql(
             PRIMARY KEY (rule_id, item_id)
         );
     )sql"},
+            // Earned wallets and transaction fees.
+            //  - pots.pool: 0 = a savings pot (has a ledger), 1 = an earned wallet (M-Pesa, Cash, Bank).
+            //    Savings stays in the ledger as before; a wallet's balance is worked out from income and entries.
+            //  - pots.is_default: the wallet used when you do not name one. The unique index allows only one.
+            //  - pots.fee_*: how a wallet charges. fee_kind 0 none, 1 flat (fee_flat), 2 percent (fee_percent_bp,
+            //    in basis points: 150 = 1.5%), 3 tiered (rows in pot_fee_tiers; max_amount empty = "and above").
+            //  - entries.pot_id / income.pot_id: the wallet an earned entry was paid from / income went into.
+            //    Everything that existed before goes to the default wallet, so the balances still add up.
+            //  - entries.fee_for: set on a fee line, pointing at the entry it is the fee of. Deleting the entry
+            //    deletes its fee (ON DELETE CASCADE).
+            //  - rp_entries gets the same two columns, so a restore point brings fee lines back linked.
+            Migration{17, R"sql(
+        ALTER TABLE pots ADD COLUMN pool INTEGER NOT NULL DEFAULT 0 CHECK (pool IN (0, 1));
+        ALTER TABLE pots ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1));
+        ALTER TABLE pots ADD COLUMN fee_kind INTEGER NOT NULL DEFAULT 0 CHECK (fee_kind BETWEEN 0 AND 3);
+        ALTER TABLE pots ADD COLUMN fee_flat INTEGER NOT NULL DEFAULT 0 CHECK (fee_flat >= 0);
+        ALTER TABLE pots ADD COLUMN fee_percent_bp INTEGER NOT NULL DEFAULT 0 CHECK (fee_percent_bp >= 0);
+        CREATE UNIQUE INDEX ux_pots_one_default ON pots(is_default) WHERE is_default = 1;
+
+        CREATE TABLE pot_fee_tiers (
+            pot_id     INTEGER NOT NULL REFERENCES pots(id),
+            min_amount INTEGER NOT NULL CHECK (min_amount >= 0),
+            max_amount INTEGER CHECK (max_amount IS NULL OR max_amount >= min_amount),
+            fee        INTEGER NOT NULL CHECK (fee >= 0),
+            PRIMARY KEY (pot_id, min_amount)
+        );
+
+        -- The first wallet. If a savings pot already has this name, the wallet gets a different one.
+        INSERT INTO pots(name, kind, is_main, sort_order, pool, is_default)
+            SELECT CASE WHEN EXISTS (SELECT 1 FROM pots WHERE name = 'Main wallet')
+                        THEN 'Main wallet (earned)' ELSE 'Main wallet' END,
+                   0, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM pots), 1, 1;
+
+        ALTER TABLE entries ADD COLUMN pot_id INTEGER REFERENCES pots(id);
+        ALTER TABLE entries ADD COLUMN fee_for INTEGER REFERENCES entries(id) ON DELETE CASCADE;
+        CREATE INDEX idx_entries_fee_for ON entries(fee_for);
+        UPDATE entries SET pot_id = (SELECT id FROM pots WHERE is_default = 1) WHERE funded_from = 0;
+
+        ALTER TABLE income ADD COLUMN pot_id INTEGER REFERENCES pots(id);
+        UPDATE income SET pot_id = (SELECT id FROM pots WHERE is_default = 1);
+
+        ALTER TABLE rp_entries ADD COLUMN pot_id INTEGER;
+        ALTER TABLE rp_entries ADD COLUMN fee_for INTEGER;
+        UPDATE rp_entries SET pot_id = (SELECT id FROM pots WHERE is_default = 1) WHERE funded_from = 0;
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

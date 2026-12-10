@@ -47,6 +47,7 @@ namespace cli {
     std::string weekdayName(pesa::Weekday day); // "Monday"
     std::string entryStateText(const pesa::Entry &entry); // "auto", "edited (was 50)", ...
     std::string entryCategoryText(const pesa::Entry &entry); // the category, or "One-off"
+    std::string entryFundText(const pesa::Entry &entry); // the wallet it was paid from, or "savings"
 
     void printDay(Console &io, const pesa::DayView &day);
 
@@ -73,6 +74,12 @@ namespace cli {
     void printBackups(Console &io, const std::vector<pesa::BackupFile> &backups);
 
     void printPots(Console &io, const std::vector<pesa::Pot> &pots);
+
+    void printWallets(Console &io, const std::vector<pesa::Wallet> &wallets);
+
+    void printFeeTiers(Console &io, const pesa::FeeSchedule &fee); // the bands of a tiered fee
+
+    void printWalletBalances(std::ostream &out, const std::vector<pesa::Wallet> &wallets); // a few lines for 'status'
 
     void printLedger(Console &io, const std::vector<pesa::LedgerLine> &lines);
 

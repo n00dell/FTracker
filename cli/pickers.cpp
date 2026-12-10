@@ -93,6 +93,31 @@ namespace cli {
         return chosen;
     }
 
+    pesa::PotId walletRef(Context &ctx, const std::string &text) {
+        const auto wallets = ctx.app.wallets().list(pesa::Date::today());
+        for (const auto &w: wallets) {
+            if (toLower(w.name) == toLower(text)) return w.id;
+        }
+        if (const auto id = parseInt(text)) {
+            for (const auto &w: wallets) {
+                if (w.id == *id) return w.id;
+            }
+        }
+        throw pesa::Error("No earned wallet called '" + text + "'. See 'pot list'.");
+    }
+
+    pesa::PotId pickWallet(Context &ctx, const std::string &label, std::optional<pesa::PotId> preselect) {
+        const auto wallets = ctx.app.wallets().list(pesa::Date::today());
+        std::vector<std::string> options;
+        std::optional<std::size_t> preselected;
+        for (std::size_t i = 0; i < wallets.size(); ++i) {
+            options.push_back(wallets[i].name + (wallets[i].isDefault ? "  (default)" : "") + "  " +
+                              wallets[i].fee.describe());
+            if (preselect ? wallets[i].id == *preselect : wallets[i].isDefault) preselected = i;
+        }
+        return wallets[ctx.io.askChoice(label, options, preselected)].id;
+    }
+
     pesa::EntryId pickEntry(Context &ctx, const pesa::Date &date) {
         const auto entries = ctx.app.days().view(date).entries;
         if (entries.empty()) throw pesa::Error("There are no entries on " + date.toString() + ".");
@@ -100,8 +125,7 @@ namespace cli {
         std::vector<std::string> options;
         for (const auto &e: entries) {
             options.push_back(entryCategoryText(e) + " / " + e.name + "  " + formatMoney(e.amount) + "  " +
-                              (e.fund == pesa::FundedFrom::Earned ? "earned" : "savings") + "  " +
-                              entryStateText(e));
+                              entryFundText(e) + "  " + entryStateText(e));
         }
         return entries[ctx.io.askChoice("Entries on " + date.toString(), options)].id;
     }

@@ -31,6 +31,8 @@ namespace cli {
     pesa::Horizon parseHorizon(std::string_view text); // day | week | period
     std::string horizonName(pesa::Horizon horizon);
 
+    int parsePercentBasisPoints(std::string_view text); // "1.5" or "1.5%" -> 150 (hundredths of a percent)
+
     std::string formatMoney(pesa::Money amount); // 1250 -> "1,250"
     std::size_t displayWidth(std::string_view text); // letters, not bytes (UTF-8 aware)
     std::string truncate(std::string_view text, std::size_t maxWidth); // cuts and adds "..."

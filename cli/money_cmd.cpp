@@ -47,6 +47,7 @@ namespace cli {
             ctx.io.out() << "  " << issues << (issues == 1 ? " issue" : " issues") <<
                     " in the log. See 'log issues'.\n";
         }
+        printWalletBalances(ctx.io.out(), ctx.app.wallets().list(today));
         const auto sources = ctx.app.income().sources();
         if (!sources.empty()) {
             ctx.io.out() << "  Expected, not counted yet:\n";
@@ -70,7 +71,8 @@ namespace cli {
         const auto dateText = takeOption(rest, "--date");
         const auto amountText = takeOption(rest, "--amount");
         const auto nextText = takeOption(rest, "--next");
-        const auto potText = takeOption(rest, "--pot");
+        const auto potText = takeOption(rest, "--pot"); // the SAVINGS pot the leftover goes to
+        const auto walletText = takeOption(rest, "--wallet"); // the earned wallet the pay is deposited into
         if (rest.size() > 1) {
             printUsage(io);
             return 2;
@@ -88,7 +90,7 @@ namespace cli {
             io.out() << "Undone.\n";
             return 0;
         }
-        const bool guided = !dateText && !amountText && !nextText && !potText; // a bare 'paid' asks
+        const bool guided = !dateText && !amountText && !nextText && !potText && !walletText; // a bare 'paid' asks
 
         const pesa::Date today = pesa::Date::today();
         const bool regular = ctx.app.settings().incomeMode() == pesa::IncomeMode::Regular;
@@ -104,6 +106,7 @@ namespace cli {
             options.nextPayday = io.askDate("Next payday (an estimate)", periods.estimateNextPayday(options.paidOn));
         }
         if (potText) options.leftoverPot = potRef(ctx, *potText);
+        if (walletText) options.wallet = walletRef(ctx, *walletText);
 
         printPaid(io.out(), periods.markPaid(options));
         if (options.paidOn < today) {

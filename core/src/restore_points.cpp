@@ -80,9 +80,10 @@ namespace pesa {
             st.run();
         }
         db_.prepare("INSERT INTO entries(id, date, item_id, category_id, name, amount, original_amount, kind, "
-                    "funded_from, rule_id, skip_id) "
+                    "funded_from, rule_id, skip_id, pot_id, fee_for) "
                     "SELECT id, date, item_id, category_id, name, amount, original_amount, kind, "
-                    "funded_from, rule_id, skip_id FROM rp_entries WHERE restore_point_id = ?")
+                    "funded_from, rule_id, skip_id, pot_id, fee_for FROM rp_entries "
+                    "WHERE restore_point_id = ? ORDER BY id")
                 .bind(1, id).run();
         result.entries = db_.changes();
 

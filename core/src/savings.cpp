@@ -68,7 +68,7 @@ namespace pesa {
     }
 
     std::vector<Pot> Savings::pots() const {
-        auto st = db_.prepare(std::string(kSelectPot) + "ORDER BY p.is_main DESC, p.sort_order, p.id");
+        auto st = db_.prepare(std::string(kSelectPot) + "WHERE p.pool = 0 ORDER BY p.is_main DESC, p.sort_order, p.id");
         std::vector<Pot> out;
         while (st.step()) out.push_back(readPot(st));
         return out;

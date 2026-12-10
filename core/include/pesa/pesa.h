@@ -22,6 +22,7 @@
 #include <pesa/savings.h>
 #include <pesa/planner.h>
 #include <pesa/backups.h>
+#include <pesa/wallets.h>
 #include <filesystem>
 #include <memory>
 
@@ -101,6 +102,8 @@ namespace pesa {
         const Backups&    backups() const;
         Debts&            debts();
         const Debts&      debts() const;
+        Wallets&          wallets();
+        const Wallets&    wallets() const;
 
         // The front door for first-run setup: saves the settings AND opens the first period
         // (with the starting balance) in one step. Safe to run again: it never opens a second

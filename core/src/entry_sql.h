@@ -11,9 +11,10 @@ namespace pesa::detail {
     // (A plain JOIN would silently drop every one-off from the day view.)
     inline constexpr const char *kSelectEntry =
             "SELECT e.id, e.date, e.item_id, e.category_id, c.name, e.name, e.amount, "
-            "e.original_amount, e.kind, e.funded_from, e.rule_id, e.skip_id, sk.name "
+            "e.original_amount, e.kind, e.funded_from, e.rule_id, e.skip_id, sk.name, e.pot_id, wp.name, e.fee_for "
             "FROM entries e LEFT JOIN categories c ON c.id = e.category_id "
-            "LEFT JOIN skips sk ON sk.id = e.skip_id ";
+            "LEFT JOIN skips sk ON sk.id = e.skip_id "
+            "LEFT JOIN pots wp ON wp.id = e.pot_id ";
 
     Entry readEntry(const Statement &st);
 

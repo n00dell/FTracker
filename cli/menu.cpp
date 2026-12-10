@@ -23,6 +23,7 @@ int runMenu(Context& ctx, const Args& args) {
         {"Savings: add money",                {"savings", "add"}},
         {"Savings: new pot",                  {"savings", "newpot"}},
         {"Savings: move to earned",           {"savings", "move"}},
+        {"Pots and wallets, fees",            {"pot"}},
         {"Goals",                             {"goal"}},
         {"Funds",                             {"fund"}},
         {"Debts",                             {"debt"}},

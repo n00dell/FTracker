@@ -21,8 +21,9 @@ namespace pesa::detail {
 
     // `fromPaid` marks the lines "I got paid" creates (the pay and the "with my pay" income), so that
     // undoing a pay removes exactly those and leaves money you added yourself.
+    // `wallet` empty = the default wallet.
     void insertIncome(Database &db, PeriodId period, const Date &date, std::string_view label, Money amount,
-                      bool fromPaid = false);
+                      bool fromPaid = false, std::optional<PotId> wallet = std::nullopt);
 
     // Makes the ledger match one entry: the old line is removed, and if the entry is paid from
     // savings (and not skipped) a fresh line is added. Calling it twice changes nothing.

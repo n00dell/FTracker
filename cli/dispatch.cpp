@@ -46,7 +46,7 @@ namespace cli {
                 "  (add --yes to any of these to skip the question)\n\n"
                 "Money  (periods, income, savings)\n"
                 "  status [--horizon day|week|period]     where you stand, and what is safe to spend (per day, week or period)\n"
-                "  paid [--date <d>] [--amount <n>] [--next <d>] [--pot <pot>]\n"
+                "  paid [--date <d>] [--amount <n>] [--next <d>] [--pot <pot>] [--wallet <wallet>]\n"
                 "                                         I got paid: closes the period, the leftover goes to savings\n"
                 "                                         --date can be any day after the current period began (default: today); income and\n"
                 "                                         entries dated from then on go to the new period\n"
@@ -63,6 +63,17 @@ namespace cli {
                 "  savings move <amount> [--pot <pot>]    move savings into earned money\n"
                 "  savings cover <entry-id>...            pay those entries from savings\n"
                 "  savings newpot <name> [--locked | --tied]\n\n"
+                "Pots and wallets  (earned money lives in wallets such as M-Pesa, Cash, Bank; savings pots are separate)\n"
+                "  pot list                               wallets with their balances and fees, then the savings pots\n"
+                "  pot add <name> [--default] [--preset mpesa | --flat <amt> | --percent <pct> | --tier <from>-<to>:<fee>...]\n"
+                "  pot add <name> --savings [--locked | --tied]    a savings pot (same as 'savings newpot')\n"
+                "  pot default <wallet>                   the wallet used when you do not name one\n"
+                "  pot fee <wallet>                       show its fee\n"
+                "  pot fee <wallet> --preset mpesa        Safaricom send-money tariff: free to 100, then 7, 13, 23 ... 108\n"
+                "  pot fee <wallet> --tier 0-100:0 --tier 101-500:7 --tier 501-:13    your own bands (the last may be open: 501-)\n"
+                "  pot fee <wallet> --flat <amt> | --percent <pct> | --clear\n"
+                "                                         a fee is added as its own \"Fee: ...\" entry whenever you record a payment\n"
+                "                                         from that wallet. Entries a rule posts are not charged a fee.\n\n"
                 "Goals and funds\n"
                 "  goal add <price> <name> [--priority <n>] [--date <d>] [--savings | --earned] [--gift] [--auto] [--estimate]\n"
                 "  goal list [--bought]                   what you still want to buy, in priority order (lower first)\n"
@@ -102,7 +113,7 @@ namespace cli {
                 "  job                                    run the daily posting now (it also runs whenever Pesa opens)\n\n"
                 "At any question: q leaves it, < goes back one question, Enter takes the [default]. 'menu' gives guided menus.\n\n"
                 "Income and pay\n"
-                "  income add <amount> <label> | income list      money that just arrived / this period's income\n"
+                "  income add <amount> <label> [--pot <wallet>] | income list      money that just arrived / this period's income\n"
                 "  income pay [<amount> [--from <date>]]          the pay history; an amount is a raise from that date\n"
                 "  income source add <amount> <name> [--often once|pay|monthly|3months|yearly] [--next <date>] [--pot <pot>]\n"
                 "  income source list | income source remove <id>   income you expect (counted only once it arrives)\n"
@@ -111,8 +122,9 @@ namespace cli {
                 "  category|item forever <id>. They stop posting after their last day and pause themselves.\n\n"
                 "Days and entries  (<date> is today, tomorrow, yesterday or 2026-11-23)\n"
                 "  day [<date>]                           show a day\n"
-                "  entry add <date> <item-id> [<amount>] [--savings]\n"
-                "  entry oneoff <date> <amount> <name> [--savings]   (not in the catalog, no category)\n"
+                "  entry add <date> <item-id> [<amount>] [--savings | --pot <wallet>]\n"
+                "  entry oneoff <date> <amount> <name> [--savings | --pot <wallet>]   (not in the catalog, no category)\n"
+                "  entry pot <id> <wallet>                pay it from another wallet (its fee is worked out again)\n"
                 "  entry amount <id> <amount>\n"
                 "  entry fund <id> earned|savings\n"
                 "  entry delete <id>\n\n"
@@ -150,6 +162,7 @@ namespace cli {
         if (command == "goal") return runGoal(ctx, args);
         if (command == "fund") return runFund(ctx, args);
         if (command == "debt") return runDebt(ctx, args);
+        if (command == "pot") return runPot(ctx, args);
         if (command == "menu") return runMenu(ctx, args);
         if (command == "help" || command == "?" || command == "--help") {
             printUsage(ctx.io);

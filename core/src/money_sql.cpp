@@ -14,9 +14,11 @@ namespace pesa::detail {
     }
 
     std::string requirePot(Database &db, PotId id) {
-        auto st = db.prepare("SELECT name FROM pots WHERE id = ?");
+        auto st = db.prepare("SELECT name, pool FROM pots WHERE id = ?");
         st.bind(1, id);
         if (!st.step()) throw Error("No pot with id " + std::to_string(id) + ".");
+        // Savings code only deals in savings pots: an earned wallet has no ledger.
+        if (st.integer(1) != 0) throw Error("'" + st.text(0) + "' is an earned wallet, not a savings pot.");
         return st.text(0);
     }
 
@@ -35,10 +37,15 @@ namespace pesa::detail {
     }
 
     void insertIncome(Database &db, PeriodId period, const Date &date, std::string_view label, Money amount,
-                      bool fromPaid) {
-        db.prepare("INSERT INTO income(period_id, date, label, amount, from_paid) VALUES (?, ?, ?, ?, ?)")
-                .bind(1, period).bind(2, date.toString()).bind(3, label).bind(4, amount)
-                .bind(5, static_cast<std::int64_t>(fromPaid ? 1 : 0)).run();
+                      bool fromPaid, std::optional<PotId> wallet) {
+        // COALESCE(?, default): a NULL wallet means "the default wallet", looked up inside the same statement.
+        auto st = db.prepare("INSERT INTO income(period_id, date, label, amount, from_paid, pot_id) "
+                             "VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT id FROM pots WHERE is_default = 1)))");
+        st.bind(1, period).bind(2, date.toString()).bind(3, label).bind(4, amount)
+                .bind(5, static_cast<std::int64_t>(fromPaid ? 1 : 0));
+        if (wallet) st.bind(6, *wallet);
+        else st.bindNull(6);
+        st.run();
     }
 
     void dropExpenseCover(Database &db, EntryId entry) {

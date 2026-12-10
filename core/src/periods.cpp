@@ -12,6 +12,7 @@
 #include "entry_sql.h"
 #include "money_sql.h"
 #include "util.h"
+#include "wallet_sql.h"
 
 namespace pesa {
     namespace {
@@ -128,15 +129,18 @@ namespace pesa {
         return s;
     }
 
-    IncomeId Periods::addIncome(const Date &date, std::string_view rawLabel, Money amount) {
+    IncomeId Periods::addIncome(const Date &date, std::string_view rawLabel, Money amount,
+                                std::optional<PotId> wallet) {
         const std::string label = detail::cleanName(rawLabel, "Say who the income is from.");
         detail::requirePositive(amount);
         const Period period = requireCurrent();
 
         detail::Transaction tx(db_);
-        detail::insertIncome(db_, period.id, date, label, amount);
+        const std::string into = wallet ? detail::requireWallet(db_, *wallet) : std::string();
+        detail::insertIncome(db_, period.id, date, label, amount, false, wallet);
         const IncomeId id = db_.lastInsertId();
-        detail::writeLog(db_, LogKind::Pay, "Income: " + label + ", KES " + formatMoney(amount));
+        detail::writeLog(db_, LogKind::Pay, "Income: " + label + ", KES " + formatMoney(amount) +
+                                            (wallet ? " into " + into : ""));
         tx.commit();
 
         return id;
@@ -170,6 +174,7 @@ namespace pesa {
                         "move the start back with 'period move'. Otherwise pick a later date.");
         }
 
+        if (options.wallet) detail::requireWallet(db_, *options.wallet);
         Income payPlan(db_, settings_);
         std::optional<Money> pay = options.amount;
         if (!pay && settings_.incomeMode() == IncomeMode::Regular) pay = payPlan.payOn(options.paidOn); // the pay of THAT day
@@ -230,7 +235,7 @@ namespace pesa {
             late.run();
             result.incomeMoved = db_.changes();
         }
-        detail::insertIncome(db_, newPeriod, options.paidOn, "Pay", *pay, true);
+        detail::insertIncome(db_, newPeriod, options.paidOn, "Pay", *pay, true, options.wallet);
         result.withPay = payPlan.postWithPay(options.paidOn, newPeriod); // "with my pay" income comes along
 
         // 5. "Carry forward": the new period starts owing what the old one overspent.
@@ -288,12 +293,16 @@ namespace pesa {
         std::vector<EntryId> ids;
         if (remaining < 0) {
             // Newest spending first: it is what pushed earned below zero.
-            auto st = db_.prepare("SELECT id, amount FROM entries WHERE funded_from = 0 AND kind != 3 "
+            // A fee line follows its entry: covering the entry from savings removes the fee too, so earned gets
+            // back both (column 2). `total` counts only what is charged to savings (column 1).
+            auto st = db_.prepare("SELECT id, amount, amount + COALESCE((SELECT f.amount FROM entries f "
+                                  "WHERE f.fee_for = entries.id), 0) FROM entries "
+                                  "WHERE funded_from = 0 AND kind != 3 AND fee_for IS NULL "
                                   "AND date >= ? AND date <= ? ORDER BY date DESC, id DESC");
             st.bind(1, s.period.start.toString()).bind(2, today.toString());
             while (remaining < 0 && st.step()) {
                 ids.push_back(st.integer(0));
-                remaining += st.integer(1);
+                remaining += st.integer(2);
                 result.total += st.integer(1);
             }
         }

@@ -58,8 +58,8 @@ namespace pesa {
             const auto skip = detail::activeSkip(db, date, item.id);
 
             auto insert = db.prepare(
-                "INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from, rule_id, skip_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)");
+                "INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from, rule_id, skip_id, pot_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, (SELECT id FROM pots WHERE is_default = 1))");
             insert.bind(1, date.toString())
                     .bind(2, item.id)
                     .bind(3, category)

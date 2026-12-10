@@ -24,6 +24,9 @@ namespace pesa::detail {
             .ruleId = optionalInteger(st, 10),
             .skipId = optionalInteger(st, 11),
             .skipName = st.text(12), // empty unless a skip removed it
+            .potId = optionalInteger(st, 13), // the wallet it was paid from (earned entries only)
+            .potName = st.text(14),
+            .feeFor = optionalInteger(st, 15), // set on a fee line: the entry it is the fee of
 
         };
     }

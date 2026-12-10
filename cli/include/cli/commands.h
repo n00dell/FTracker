@@ -65,6 +65,7 @@ namespace cli {
     int runFund(Context& ctx, const Args& args);
     int runMenu(Context& ctx, const Args& args);
     int runDebt(Context& ctx, const Args& args);
+    int runPot(Context& ctx, const Args& args);
     void answerDueDebts(Context& ctx, bool interactive);
     // After a change that spends money: if auto-cover is on and earned went below zero, pays from savings and says so.
     void autoCoverAfterChange(Context& ctx);

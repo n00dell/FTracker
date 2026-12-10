@@ -50,6 +50,7 @@ namespace pesa {
         std::optional<Date> nextPayday; // empty = same day next month (regular only)
         std::optional<PotId> leftoverPot; // empty = Main savings
         bool automatic = false;
+        std::optional<PotId> wallet; // the wallet the pay goes into; empty = the default wallet
     };
 
     struct PaidResult {
@@ -113,7 +114,9 @@ namespace pesa {
         [[nodiscard]] PeriodSummary summary(const Date &today) const;
 
         // Money that arrived outside pay (a gift, a project payment).
-        IncomeId addIncome(const Date &date, std::string_view label, Money amount);
+        // `wallet` empty = the default wallet.
+        IncomeId addIncome(const Date &date, std::string_view label, Money amount,
+                           std::optional<PotId> wallet = std::nullopt);
 
         [[nodiscard]] std::vector<IncomeLine> income() const; // the open period's income
 

@@ -29,10 +29,15 @@ int runEntry(Context& ctx, const Args& args) {
 
     Args rest = args;
     const bool savingsFlag = takeFlag(rest, "--savings");
+    const auto potText = takeOption(rest, "--pot"); // an earned wallet, e.g. --pot M-Pesa
+    if (potText && savingsFlag) throw pesa::Error("--pot is for money paid from earned. Leave out --savings, or leave out --pot.");
+    std::optional<pesa::PotId> wallet;
+    if (potText) wallet = walletRef(ctx, *potText);
     const std::string sub = rest.size() >= 2
         ? rest[1]
         : chooseSubcommand(io, "Entries", {{"Add an entry from the catalog", "add"}, {"Add a one-off", "oneoff"},
                                            {"Change an amount", "amount"}, {"Change earned/savings", "fund"},
+                                           {"Change the wallet it is paid from", "pot"},
                                            {"Delete an entry", "delete"}});
     ArgReader reader(rest, 2);
     pesa::FundedFrom fund = savingsFlag ? pesa::FundedFrom::Savings : pesa::FundedFrom::Earned;
@@ -43,6 +48,15 @@ int runEntry(Context& ctx, const Args& args) {
             fund = io.askChoice("Paid from", {"Earned money", "Savings"}, fund == pesa::FundedFrom::Savings ? 1 : 0) == 1
                        ? pesa::FundedFrom::Savings : pesa::FundedFrom::Earned;
         }, [guided, savingsFlag] { return guided && !savingsFlag; }};
+    };
+
+    // "Which wallet": only asked when you have more than one, the money comes from earned, and --pot was not typed.
+    const auto walletStep = [&](bool guided) {
+        return Step{[&] { wallet = pickWallet(ctx, "Paid from which wallet", wallet); },
+                    [&, guided] {
+                        return guided && !potText && fund == pesa::FundedFrom::Earned &&
+                               ctx.app.wallets().list(pesa::Date::today()).size() > 1;
+                    }};
     };
 
     if (sub == "add") {
@@ -75,9 +89,11 @@ int runEntry(Context& ctx, const Args& args) {
             }});
         }
         steps.push_back(sourceStep(guided));
+        steps.push_back(walletStep(guided));
         runSteps(steps);
+        if (fund == pesa::FundedFrom::Savings) wallet.reset(); // went back and changed to savings
 
-        const auto id = entries.addFromItem(date, itemId, amount, fund);
+        const auto id = entries.addFromItem(date, itemId, amount, fund, wallet);
         io.out() << "Added entry #" << id << ".\n\n";
         printDay(io, ctx.app.days().view(date));
         autoCoverAfterChange(ctx);
@@ -102,16 +118,18 @@ int runEntry(Context& ctx, const Args& args) {
         if (!nameText)   steps.push_back({[&] { name = io.askText("What was it for", name.empty() ? std::nullopt : std::optional(name)); }});
         if (!amountText) steps.push_back({[&] { amount = io.askAmount("Amount", amount); }});
         steps.push_back(sourceStep(guided));
+        steps.push_back(walletStep(guided));
         runSteps(steps);
+        if (fund == pesa::FundedFrom::Savings) wallet.reset();
 
-        const auto id = entries.addOneOff(date, name, *amount, fund);
+        const auto id = entries.addOneOff(date, name, *amount, fund, wallet);
         io.out() << "Added one-off #" << id << " (for this day only; the catalog is unchanged).\n\n";
         printDay(io, ctx.app.days().view(date));
         autoCoverAfterChange(ctx);
         return 0;
     }
 
-    if (sub == "amount" || sub == "fund" || sub == "delete") {
+    if (sub == "amount" || sub == "fund" || sub == "pot" || sub == "delete") {
         bool guided = false;
         const auto id = entryIdArg(ctx, reader, guided);
         const auto before = requireEntry(ctx, id);
@@ -120,6 +138,10 @@ int runEntry(Context& ctx, const Args& args) {
             const auto text = reader.next();
             entries.setAmount(id, text ? parseAmount(*text) : io.askAmount("New amount", before.amount));
             io.out() << "Amount updated.\n\n";
+        } else if (sub == "pot") {
+            const auto text = reader.rest();
+            entries.setWallet(id, text ? walletRef(ctx, *text) : pickWallet(ctx, "Paid from which wallet", before.potId));
+            io.out() << "Updated.\n\n";
         } else if (sub == "fund") {
             std::string choice;
             if (const auto text = reader.next()) choice = toLower(*text);

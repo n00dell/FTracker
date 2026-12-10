@@ -25,11 +25,12 @@ namespace pesa {
         Planner planner;
         Backups backups;
         Debts debts;
+        Wallets wallets;
 
         explicit Impl(const std::filesystem::path &file)
             : db(file), categories(db), items(db), entries(db), days(db), rules(db),
               settings(db), dailyJob(db, settings), savings(db), periods(db, settings), log(db), skips(db),
-              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file) {
+              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file), wallets(db) {
         }
     };
 
@@ -71,6 +72,8 @@ namespace pesa {
     const Planner&    Pesa::planner() const    { return impl_->planner; }
     Backups&          Pesa::backups()          { return impl_->backups; }
     const Backups&    Pesa::backups() const    { return impl_->backups; }
+    Wallets&          Pesa::wallets()          { return impl_->wallets; }
+    const Wallets&    Pesa::wallets() const    { return impl_->wallets; }
     DailyJob &Pesa::dailyJob() { return impl_->dailyJob; }
     const DailyJob &Pesa::dailyJob() const { return impl_->dailyJob; }
 

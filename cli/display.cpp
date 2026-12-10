@@ -298,6 +298,11 @@ namespace cli {
         return e.isOneOff() ? "One-off" : e.categoryName;
     }
 
+    std::string entryFundText(const pesa::Entry &e) {
+        if (e.fund == pesa::FundedFrom::Savings) return "savings";
+        return e.potName.empty() ? "earned" : e.potName;
+    }
+
     // ---------------- screens ----------------
 
     void printDay(Console &io, const pesa::DayView &day) {
@@ -324,7 +329,7 @@ namespace cli {
                 }
                 table.addRow({
                                  std::to_string(e.id), entryCategoryText(e), e.name, formatMoney(e.amount),
-                                 e.fund == pesa::FundedFrom::Earned ? "earned" : "savings", entryStateText(e)
+                                 entryFundText(e), e.isFee() ? "fee" : entryStateText(e)
                              },
                              style);
             }
@@ -601,6 +606,36 @@ namespace cli {
         }
         table.print(io);
         io.out() << "  Total savings " << formatMoney(total) << "\n";
+    }
+
+    void printWallets(Console &io, const std::vector<pesa::Wallet> &wallets) {
+        Table table({{"ID", Table::Align::Right}, {"Wallet"}, {"Default"}, {"Fee", Table::Align::Left, 48},
+                     {"Balance", Table::Align::Right}});
+        pesa::Money total = 0;
+        for (const pesa::Wallet &w: wallets) {
+            table.addRow({std::to_string(w.id), w.name, w.isDefault ? "yes" : "", w.fee.describe(), formatMoney(w.balance)},
+                         w.balance < 0 ? Style::Red : Style::Normal);
+            total += w.balance;
+        }
+        table.print(io);
+        io.out() << "  Total earned " << formatMoney(total) << "\n";
+    }
+
+    void printFeeTiers(Console &io, const pesa::FeeSchedule &fee) {
+        if (fee.kind() != pesa::FeeKind::Tiered) return;
+        Table table({{"From", Table::Align::Right}, {"To", Table::Align::Right}, {"Fee", Table::Align::Right}});
+        for (const pesa::FeeTier &t: fee.tiers()) {
+            table.addRow({formatMoney(t.from), t.to ? formatMoney(*t.to) : "and up", t.fee == 0 ? "free" : formatMoney(t.fee)});
+        }
+        table.print(io);
+    }
+
+    void printWalletBalances(std::ostream &out, const std::vector<pesa::Wallet> &wallets) {
+        if (wallets.size() < 2) return; // one wallet says nothing the totals do not
+        out << "  By wallet:\n";
+        for (const pesa::Wallet &w: wallets) {
+            out << "    " << std::left << std::setw(18) << w.name << std::right << std::setw(12) << formatMoney(w.balance) << "\n";
+        }
     }
 
     void printLedger(Console &io, const std::vector<pesa::LedgerLine> &lines) {

@@ -58,6 +58,10 @@ add_library(pesa_core STATIC
         include/pesa/planner.h
         src/backups.cpp
         src/planner.cpp
+        include/pesa/wallets.h
+        src/wallets.cpp
+        src/wallet_sql.h
+        src/wallet_sql.cpp
 )
 
 # PUBLIC: anything linking pesa_core can #include <pesa/pesa.h>
