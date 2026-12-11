@@ -60,6 +60,7 @@ namespace cli {
             return Style::Normal;
         }
     } // namespace
+    std::string paintText(const std::string &text, Style style, bool color) { return paint(text, style, color); }
     namespace {
         std::string withExpiry(std::string status, const std::optional<pesa::Date> &lastDay) {
             if (!lastDay) return status;
@@ -776,25 +777,6 @@ namespace cli {
                                                     : "earned";
             table.addRow({g.boughtOn->toString(), g.name, formatMoney(g.paidAmount.value_or(g.amount)),
                       g.isEstimate ? "~" + formatMoney(g.amount) : "-", how});
-        }
-        table.print(io);
-    }
-
-    void printFunds(Console &io, const std::vector<pesa::Fund> &funds) {
-        if (funds.empty()) {
-            io.out() << "  No funds. Try: fund add 200,000 Emergency fund --pot <pot>\n";
-            return;
-        }
-        Table table({
-            {"ID", Table::Align::Right}, {"Fund"}, {"Pot"}, {"Saved", Table::Align::Right},
-            {"Target", Table::Align::Right}, {"Done", Table::Align::Right}
-        });
-        for (const pesa::Fund &f: funds) {
-            const pesa::Money percent = std::clamp<pesa::Money>(f.balance * 100 / f.target, 0, 100);
-            table.addRow({
-                std::to_string(f.id), f.name, f.potName, formatMoney(f.balance), formatMoney(f.target),
-                std::to_string(percent) + "%"
-            });
         }
         table.print(io);
     }

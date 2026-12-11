@@ -505,17 +505,6 @@ TEST_CASE("q leaves, < goes back one question, and the earlier answer is the def
     CHECK(first.run("entry oneoff") == 1);
 }
 
-TEST_CASE("the menu runs areas, q inside returns to it, and q at the menu leaves") {
-    Session s("1\nq\n"); // "See today", then q at the main menu
-    CHECK(s.run("menu") == 0);
-    CHECK(contains(s.output(), "Main menu"));
-    CHECK(contains(s.output(), "No entries."));
-
-    Session inside("2\n2\n\nq\nq\n");
-    // Entries > Add a one-off > Enter (today) > q at the name question (back to menu) > q (leave)                            // Entries > Add a one-off > q (back to menu) > q (leave)
-    CHECK(inside.run("menu") == 0);
-    CHECK(contains(inside.output(), "What was it for"));
-}
 
 TEST_CASE("a new savings pot asks whether it is open, locked or tied") {
     Session s("Sacco\n3\n");

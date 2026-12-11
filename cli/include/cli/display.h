@@ -11,7 +11,8 @@
 
 namespace cli {
     enum class Style { Normal, Bold, Dim, Yellow, Blue, Green, Cyan, Magenta, Red };
-
+    // Wraps text in a colour/style code when `color` is true, otherwise returns it unchanged.
+    std::string paintText(const std::string &text, Style style, bool color);
     // A text table whose columns size themselves to the content.
     class Table {
     public:
