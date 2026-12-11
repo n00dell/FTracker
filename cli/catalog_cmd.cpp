@@ -45,11 +45,18 @@ namespace cli {
 
             if (target.isCategory) {
                 const std::string sub = target.isSystem
-                                            ? chooseSubcommand(io, "This category", {{"Add an item to it", "add-item"}})
+                                            ? chooseSubcommand(io, "This category",
+                                                               {
+                                                                   {"Add an item to it", "add-item"},
+                                                                   {"Set or change budget", "budget"},
+                                                                   {"Remove budget", "unbudget"}
+                                                               })
                                             : chooseSubcommand(io, "This category",
                                                                {
                                                                    {"Rename", "rename"},
                                                                    {"Add an item to it", "add-item"},
+                                                                   {"Set or change budget", "budget"},
+                                                                   {"Remove budget", "unbudget"},
                                                                    {"Short-lived: set an end date", "until"},
                                                                    {"Keep forever", "forever"},
                                                                    {pauseWord, pauseSub}, {"Delete", "delete"}

@@ -43,10 +43,12 @@ namespace cli {
                     ctx.app.settings().incomeMode());
         ctx.io.out() << "\n";
         printSafeToSpend(ctx.io.out(), ctx.app.planner().safeToSpend(today), horizon);
+        printBudgetSummary(ctx.io.out(), ctx.app.categories().budgetStatuses(today));
         if (const int issues = ctx.app.log().issueCount(); issues > 0) {
             ctx.io.out() << "  " << issues << (issues == 1 ? " issue" : " issues") <<
                     " in the log. See 'log issues'.\n";
         }
+
         printWalletBalances(ctx.io.out(), ctx.app.wallets().list(today));
         const auto sources = ctx.app.income().sources();
         if (!sources.empty()) {

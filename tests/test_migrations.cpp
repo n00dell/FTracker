@@ -12,7 +12,7 @@ using pesa::Visibility;
 
 namespace {
     // Bump this when you add a migration. It is the only place the number lives in the tests.
-    constexpr int kLatest = 17;
+    constexpr int kLatest = 18;
 
     // Frozen copies of what older Pesa versions created. NEVER change these:
     // they are the "old files" the upgrade code has to cope with.
@@ -146,4 +146,19 @@ TEST_CASE(
     }
     CHECK(firstValue(file.path, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'issues'") == "0");
     CHECK(firstValue(file.path, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'log'") == "1");
+}
+TEST_CASE(
+    "migration 18: old categories get no budget and a threshold of 80"
+) {
+    TempDb file("pesa_test_budget_upgrade.db");
+    rawSql(file.path, kV1);
+    {
+        Pesa app(file.path);
+        CHECK(app.schemaVersion() == kLatest);
+        const auto cats = app.categories().list();
+        REQUIRE(cats.size() == 2);
+        CHECK_FALSE(cats[0].budgetAmount.has_value());
+        CHECK(cats[0].approachingPercent == 80);
+    }
+    CHECK(firstValue(file.path, "SELECT COUNT(*) FROM categories WHERE budget_amount IS NULL AND approaching_pct = 80") == "2");
 }

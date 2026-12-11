@@ -119,7 +119,26 @@ namespace cli {
         }
         return static_cast<int>(*w * 100 + *f);
     }
+    int parseThresholdPercent(std::string_view text) {
+        std::string t(text);
+        const bool hasPercentSign = !t.empty() && t.back() == '%';
+        if (hasPercentSign) t.pop_back();
+        const bool hasDot = t.find('.') != std::string::npos;
 
+        // Reuse the strict reader: "80" -> 8000, "0.8" -> 80 (hundredths of what was typed).
+        const int hundredths = parsePercentBasisPoints(t);
+
+        int percent = 0;
+        if (!hasPercentSign && hasDot && hundredths <= 100) {
+            percent = hundredths;                       // a ratio: 0.8 means 80%
+        } else if (hundredths % 100 == 0) {
+            percent = hundredths / 100;                 // a percent: 80 or 80%
+        } else {
+            throw pesa::Error("Use a whole percent like 80 or 80%, or a ratio like 0.8. Got '" + std::string(text) + "'.");
+        }
+        if (percent < 1 || percent > 100) throw pesa::Error("The threshold must be from 1% to 100%.");
+        return percent;
+    }
     pesa::Horizon parseHorizon(std::string_view text) {
         const std::string t = toLower(std::string(text));
         if (t == "day") return pesa::Horizon::Day;

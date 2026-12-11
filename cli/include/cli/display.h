@@ -51,7 +51,16 @@ namespace cli {
 
     void printDay(Console &io, const pesa::DayView &day);
 
-    void printCategories(Console &io, const std::vector<pesa::Category> &categories);
+    // With budgets, the table gains "Spent / Budget", "Warns at" and "Budget status" columns
+    // (only when at least one listed category has a budget).
+    void printCategories(Console &io, const std::vector<pesa::Category> &categories,
+                         const std::vector<pesa::BudgetStatus> &budgets = {});
+
+    std::string budgetStateName(pesa::BudgetState state);          // "Approaching max budget"
+    std::string budgetDetail(const pesa::BudgetStatus &status);    // "+1,200 over" or "450 left"
+    // "  Budgets: Food (Exceeded budget, +1,200 over), ..." for active categories that are exceeded or
+    // approaching. Prints nothing when none are.
+    void printBudgetSummary(std::ostream &out, const std::vector<pesa::BudgetStatus> &budgets);
 
     void printItems(Console &io, const std::vector<pesa::Item> &items);
 

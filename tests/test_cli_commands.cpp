@@ -87,7 +87,7 @@ TEST_CASE(
 TEST_CASE(
     "category add asks for the name"
 ) {
-    Session s("Food\n");
+    Session s("Food\n\n");        // name, then Enter = no budget
     CHECK(s.run("category add") == 0);
     REQUIRE(userCategories(s.app).size() == 1);
     CHECK(userCategories(s.app)[0].name == "Food");
@@ -227,7 +227,7 @@ TEST_CASE(
     REQUIRE(s.app.items().list().size() == 1);
     CHECK(s.app.items().list()[0].name == "Bread");
 
-    Session c("1\nHome\n"); // a category
+    Session c("1\nHome\n\n");     // a category; name; Enter = no budget
     CHECK(c.run("catalog add") == 0);
     CHECK(userCategories(c.app)[0].name == "Home");
 }

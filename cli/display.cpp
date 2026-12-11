@@ -45,6 +45,20 @@ namespace cli {
         Style statusStyle(bool isActive, bool isDeleted) {
             return (isActive && !isDeleted) ? Style::Normal : Style::Dim;
         }
+        const pesa::BudgetStatus *findBudget(const std::vector<pesa::BudgetStatus> &budgets, pesa::CategoryId id) {
+            const auto it = std::ranges::find(budgets, id, [](const pesa::BudgetStatus &b) { return b.category.id; });
+            return it == budgets.end() ? nullptr : &*it;
+        }
+
+        // The words carry the meaning; the colour only helps.
+        Style budgetStyle(pesa::BudgetState state) {
+            switch (state) {
+                case pesa::BudgetState::Exceeded: return Style::Red;
+                case pesa::BudgetState::Approaching: return Style::Yellow;
+                case pesa::BudgetState::OnTrack: return Style::Normal;
+            }
+            return Style::Normal;
+        }
     } // namespace
     namespace {
         std::string withExpiry(std::string status, const std::optional<pesa::Date> &lastDay) {
@@ -91,18 +105,64 @@ namespace cli {
         table.print(io);
     }
 
-    void printCategories(Console &io, const std::vector<pesa::Category> &categories) {
+    std::string budgetStateName(pesa::BudgetState state) {
+        switch (state) {
+            case pesa::BudgetState::Exceeded: return "Exceeded budget";
+            case pesa::BudgetState::Approaching: return "Approaching max budget";
+            case pesa::BudgetState::OnTrack: return "On track";
+        }
+        return "";
+    }
+
+    std::string budgetDetail(const pesa::BudgetStatus &s) {
+        if (s.state == pesa::BudgetState::Exceeded) return "+" + formatMoney(s.over()) + " over";
+        return formatMoney(s.left()) + " left";
+    }
+
+    void printBudgetSummary(std::ostream &out, const std::vector<pesa::BudgetStatus> &budgets) {
+        std::string line;
+        for (const pesa::BudgetStatus &b: budgets) {
+            if (!b.category.isActive || b.state == pesa::BudgetState::OnTrack) continue;
+            line += (line.empty() ? "" : ", ") + b.category.name + " (" + budgetStateName(b.state) + ", " +
+                    budgetDetail(b) + ")";
+        }
+        if (!line.empty()) out << "  Budgets: " << line << "\n";
+    }
+
+    void printCategories(Console &io, const std::vector<pesa::Category> &categories,
+                         const std::vector<pesa::BudgetStatus> &budgets) {
         if (categories.empty()) {
             io.out() << "  No categories.\n";
             return;
         }
-        Table table({{"ID", Table::Align::Right}, {"Category"}, {"Status"}});
+        const bool anyBudget = std::ranges::any_of(categories, [&](const pesa::Category &c) {
+            return findBudget(budgets, c.id) != nullptr;
+        });
+
+        std::vector<Table::Column> columns{{"ID", Table::Align::Right}, {"Category"}, {"Status"}};
+        if (anyBudget) {
+            columns.push_back({"Spent / Budget", Table::Align::Right});
+            columns.push_back({"Warns at", Table::Align::Right});
+            columns.push_back({"Budget status", Table::Align::Left, 48});
+        }
+        Table table(std::move(columns));
+
         for (const pesa::Category &c: categories) {
-            table.addRow({
-                             std::to_string(c.id), c.name,
-                             withExpiry(statusWord(c.isActive, c.isDeleted, c.isSystem), c.expiresOn)
-                         },
-                         statusStyle(c.isActive, c.isDeleted));
+            std::vector<std::string> cells{
+                std::to_string(c.id), c.name, withExpiry(statusWord(c.isActive, c.isDeleted, c.isSystem), c.expiresOn)
+            };
+            Style style = statusStyle(c.isActive, c.isDeleted);
+            if (anyBudget) {
+                if (const pesa::BudgetStatus *b = findBudget(budgets, c.id)) {
+                    cells.push_back(formatMoney(b->spent) + " / " + formatMoney(b->budget));
+                    cells.push_back(std::to_string(b->approachingPercent) + "%");
+                    cells.push_back(budgetStateName(b->state) + " (" + budgetDetail(*b) + ")");
+                    if (style == Style::Normal) style = budgetStyle(b->state);   // a paused category stays dim
+                } else {
+                    cells.insert(cells.end(), 3, std::string());                  // unbudgeted: nothing to say
+                }
+            }
+            table.addRow(std::move(cells), style);
         }
         table.print(io);
     }

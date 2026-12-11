@@ -537,6 +537,16 @@ Migration{15, R"sql(
         ALTER TABLE rp_entries ADD COLUMN fee_for INTEGER;
         UPDATE rp_entries SET pot_id = (SELECT id FROM pots WHERE is_default = 1) WHERE funded_from = 0;
     )sql"},
+            
+            //  - budget_amount: KES allowed per pay period. NULL = this category has no budget.
+            //  - approaching_pct: the percent of the budget at which the category counts as "approaching".
+            //    It is only used when a budget exists; it defaults to 80.
+            Migration{18, R"sql(
+        ALTER TABLE categories ADD COLUMN budget_amount INTEGER
+            CHECK (budget_amount IS NULL OR budget_amount > 0);
+        ALTER TABLE categories ADD COLUMN approaching_pct INTEGER NOT NULL DEFAULT 80
+            CHECK (approaching_pct BETWEEN 1 AND 100);
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

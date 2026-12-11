@@ -7,8 +7,10 @@
 namespace pesa {
     namespace {
         constexpr const char *kEmptyName = "A category name cannot be empty.";
+        // FTracker/core/src/categories.cpp  (replace kSelect and readCategory)
         constexpr const char *kSelect =
-                "SELECT id, name, sort_order, is_active, is_deleted, is_system, expires_on FROM categories ";
+                "SELECT id, name, sort_order, is_active, is_deleted, is_system, expires_on, "
+                "budget_amount, approaching_pct FROM categories ";
 
         Category readCategory(const detail::Statement& st) {
             Category c{
@@ -20,7 +22,13 @@ namespace pesa {
                 .isSystem  = st.integer(5) != 0,
             };
             if (!st.isNull(6)) c.expiresOn = Date::parse(st.text(6));
+            if (!st.isNull(7)) c.budgetAmount = st.integer(7);   // NULL = no budget
+            c.approachingPercent = static_cast<int>(st.integer(8));
             return c;
+        }
+
+        void requireValidPercent(int percent) {
+            if (percent < 1 || percent > 100) throw Error("The approaching threshold must be from 1% to 100%.");
         }
 
         // Names only have to be unique among categories that are NOT deleted.
@@ -148,6 +156,79 @@ namespace pesa {
         auto st = db_.prepare(sql);
         std::vector<Category> out;
         while (st.step()) out.push_back(readCategory(st));
+        return out;
+    }
+    // FTracker/core/src/categories.cpp  (add at the end, inside namespace pesa)
+    BudgetState budgetState(Money spent, Money budget, int approachingPercent) {
+        if (spent > budget) return BudgetState::Exceeded;
+        // spent >= budget * percent / 100, with the /100 moved over to keep it all whole numbers.
+        if (spent * 100 >= budget * approachingPercent) return BudgetState::Approaching;
+        return BudgetState::OnTrack;
+    }
+
+    void Categories::setBudget(CategoryId id, Money amount, std::optional<int> approachingPercent) {
+        detail::requirePositive(amount);
+        if (approachingPercent) requireValidPercent(*approachingPercent);
+
+        if (approachingPercent) {
+            db_.prepare("UPDATE categories SET budget_amount = ?, approaching_pct = ? WHERE id = ? AND is_deleted = 0")
+                    .bind(1, amount).bind(2, static_cast<std::int64_t>(*approachingPercent)).bind(3, id).run();
+        } else {
+            db_.prepare("UPDATE categories SET budget_amount = ? WHERE id = ? AND is_deleted = 0")
+                    .bind(1, amount).bind(2, id).run();
+        }
+        if (db_.changes() == 0) throw Error(noCategory(id));
+    }
+
+    void Categories::setApproachingPercent(CategoryId id, int approachingPercent) {
+        requireValidPercent(approachingPercent);
+        db_.prepare("UPDATE categories SET approaching_pct = ? "
+                    "WHERE id = ? AND is_deleted = 0 AND budget_amount IS NOT NULL")
+                .bind(1, static_cast<std::int64_t>(approachingPercent)).bind(2, id).run();
+        if (db_.changes() == 0) {
+            const auto category = find(id);
+            if (!category || category->isDeleted) throw Error(noCategory(id));
+            throw Error("'" + category->name + "' has no budget yet. Set an amount first.");
+        }
+    }
+
+    void Categories::clearBudget(CategoryId id) {
+        db_.prepare("UPDATE categories SET budget_amount = NULL, approaching_pct = 80 WHERE id = ? AND is_deleted = 0")
+                .bind(1, id).run();
+        if (db_.changes() == 0) throw Error(noCategory(id));
+    }
+
+    std::vector<BudgetStatus> Categories::budgetStatuses(const Date& today) const {
+        std::vector<BudgetStatus> out;
+
+        std::string periodStart;
+        {
+            auto st = db_.prepare("SELECT start_date FROM periods WHERE end_date IS NULL");
+            if (!st.step()) return out;                       // no open period: nothing to measure against
+            periodStart = st.text(0);
+        }                                                      // this query is finished before the next starts
+
+        // One query for everything. The part in brackets is a "sub-select": for each category row it adds up
+        // the amounts of that category's entries that count.
+        auto st = db_.prepare(
+            "SELECT c.id, c.name, c.sort_order, c.is_active, c.is_deleted, c.is_system, c.expires_on, "
+            "c.budget_amount, c.approaching_pct, "
+            "COALESCE((SELECT SUM(e.amount) FROM entries e "
+            "          WHERE e.category_id = c.id AND e.kind != 3 "
+            "          AND e.date >= ?1 AND e.date <= ?2), 0) "
+            "FROM categories c WHERE c.is_deleted = 0 AND c.budget_amount IS NOT NULL "
+            "ORDER BY c.is_system, c.sort_order, c.id");
+        st.bind(1, periodStart).bind(2, today.toString());
+
+        while (st.step()) {
+            BudgetStatus status;
+            status.category = readCategory(st);                // columns 0 to 8, same order as kSelect
+            status.budget = *status.category.budgetAmount;     // the WHERE guarantees it is not NULL
+            status.approachingPercent = status.category.approachingPercent;
+            status.spent = st.integer(9);
+            status.state = budgetState(status.spent, status.budget, status.approachingPercent);
+            out.push_back(std::move(status));
+        }
         return out;
     }
 } // namespace pesa

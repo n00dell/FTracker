@@ -32,7 +32,8 @@ namespace cli {
     std::string horizonName(pesa::Horizon horizon);
 
     int parsePercentBasisPoints(std::string_view text); // "1.5" or "1.5%" -> 150 (hundredths of a percent)
-
+    // A budget warning threshold as a whole percent from 1 to 100. Accepts "80", "80%" and the ratio "0.8".
+    int parseThresholdPercent(std::string_view text);
     std::string formatMoney(pesa::Money amount); // 1250 -> "1,250"
     std::size_t displayWidth(std::string_view text); // letters, not bytes (UTF-8 aware)
     std::string truncate(std::string_view text, std::size_t maxWidth); // cuts and adds "..."
