@@ -9,6 +9,7 @@
 #include <exception>
 #include <functional>
 #include <iosfwd>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -30,6 +31,14 @@ public:
 
 // Colour only when writing to a real terminal and NO_COLOR is not set.
 bool stdoutSupportsColor();
+
+// One key press, for the inline editors. Arrow keys arrive as escape sequences, so they are decoded here.
+enum class Key { Up, Down, Left, Right, Enter, Backspace, Delete, Tab, Escape, Interrupt, Char };
+
+struct KeyPress {
+    Key  key = Key::Char;
+    char ch = 0;            // the character, for Key::Char
+};
 
 class Console {
 public:
@@ -58,7 +67,34 @@ public:
     std::size_t askChoice(const std::string& label, const std::vector<std::string>& options,
                           std::optional<std::size_t> def = std::nullopt);
 
+    // ---- single keys, for the inline editors ----
+    // True when we are reading the real keyboard of a real terminal (not a script, a pipe or a test).
+    [[nodiscard]] bool isTerminal() const;
+    // An inline editor needs single keys: a real terminal on Linux/macOS, or scripted input (tests).
+    [[nodiscard]] bool canEditInline() const;
+    // Reads one key press. Empty optional = the input ended.
+    std::optional<KeyPress> readKey();
+
+    // While one of these exists, a real terminal hands over each key as it is pressed (no Enter needed, no echo).
+    // The terminal is put back as it was when it goes out of scope, even if an exception flies.
+    // With scripted input it does nothing.
+    class RawInput {
+    public:
+        explicit RawInput(Console& console);
+        ~RawInput();
+        RawInput(const RawInput&) = delete;
+        RawInput& operator=(const RawInput&) = delete;
+    private:
+        struct Saved;
+        Console&               console_;
+        std::unique_ptr<Saved> saved_;
+    };
+
 private:
+    std::optional<int> readByte(bool block);          // one raw byte; empty = input ended (or, if !block, nothing yet)
+    std::optional<KeyPress> readEscape();             // after an ESC byte: an arrow key, Delete, or a bare Escape
+    bool rawActive_ = false;
+
     std::string readAnswer(const std::string& prompt);   // handles q and <; may return ""
     std::string askRaw(const std::string& label, const std::optional<std::string>& def);
 

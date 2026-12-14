@@ -60,6 +60,18 @@ namespace pesa {
             return " (+ " + kes(fee) + " fee, " + detail::requireWallet(db, *wallet) + ")";
         }
 
+        // A typed fee only makes sense for money paid from earned, and cannot be negative.
+        void checkFeeOverride(FundedFrom fund, std::optional<Money> fee) {
+            if (!fee) return;
+            if (*fee < 0) throw Error("A fee cannot be negative.");
+            if (fund == FundedFrom::Savings) throw Error("A fee is for money paid from a wallet. Leave out the fee, or pay it from earned.");
+        }
+
+        void bindFeeOverride(detail::Statement &st, int index, std::optional<Money> fee) {
+            if (fee) st.bind(index, *fee);
+            else st.bindNull(index);
+        }
+
         // A fee line is made by its entry and changes with it, never by hand.
         void rejectFeeLine(const Entry &entry) {
             if (entry.feeFor) {
@@ -72,7 +84,7 @@ namespace pesa {
         // each caller describes what happened in its own words (one line, not one per entry).
         void changeFund(detail::Database &db, EntryId id, FundedFrom fund) {
             // Paid from earned: the default wallet. Paid from savings: no wallet at all (NULL).
-            auto update = db.prepare("UPDATE entries SET funded_from = ?, pot_id = ? WHERE id = ?");
+            auto update = db.prepare("UPDATE entries SET funded_from = ?, pot_id = ?, fee_override = NULL WHERE id = ?");
             update.bind(1, static_cast<std::int64_t>(fund));
             bindWallet(update, 2, fund == FundedFrom::Earned ? std::optional<PotId>(detail::defaultWalletId(db))
                                                               : std::nullopt);
@@ -83,8 +95,10 @@ namespace pesa {
     } // namespace
 
     EntryId Entries::addFromItem(const Date &date, ItemId itemId, std::optional<Money> amount,
-                                 FundedFrom fund, std::optional<PotId> wallet) {
+                                 FundedFrom fund, std::optional<PotId> wallet,
+                                 std::optional<Money> feeOverride) {
         if (amount) detail::requirePositive(*amount);
+        checkFeeOverride(fund, feeOverride);
 
         detail::Transaction tx(db_);
         const UsableItem item = loadUsableItem(db_, itemId);
@@ -92,8 +106,8 @@ namespace pesa {
         const Money value = amount.value_or(item.defaultAmount);
 
         detail::ensureDay(db_, date);
-        auto insert = db_.prepare("INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from, pot_id) "
-                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        auto insert = db_.prepare("INSERT INTO entries(date, item_id, category_id, name, amount, kind, funded_from, pot_id, fee_override) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         insert.bind(1, date.toString())
                 .bind(2, itemId)
                 .bind(3, item.categoryId)
@@ -102,6 +116,7 @@ namespace pesa {
                 .bind(6, static_cast<std::int64_t>(EntryKind::Added))
                 .bind(7, static_cast<std::int64_t>(fund));
         bindWallet(insert, 8, pot);
+        bindFeeOverride(insert, 9, feeOverride);
         insert.run();
         const EntryId id = db_.lastInsertId(); // read it straight after the INSERT
 
@@ -118,22 +133,24 @@ namespace pesa {
     }
 
     EntryId Entries::addOneOff(const Date &date, std::string_view rawName, Money amount, FundedFrom fund,
-                               std::optional<PotId> wallet) {
+                               std::optional<PotId> wallet, std::optional<Money> feeOverride) {
         const std::string name = detail::cleanName(rawName, kEmptyName);
         detail::requirePositive(amount);
+        checkFeeOverride(fund, feeOverride);
 
         detail::Transaction tx(db_);
         const std::optional<PotId> pot = resolveWallet(db_, fund, wallet);
         detail::ensureDay(db_, date);
         // No item_id and no category_id: both stay NULL, which is what marks a one-off.
-        auto insert = db_.prepare("INSERT INTO entries(date, name, amount, kind, funded_from, pot_id) "
-                                  "VALUES (?, ?, ?, ?, ?, ?)");
+        auto insert = db_.prepare("INSERT INTO entries(date, name, amount, kind, funded_from, pot_id, fee_override) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?)");
         insert.bind(1, date.toString())
                 .bind(2, name)
                 .bind(3, amount)
                 .bind(4, static_cast<std::int64_t>(EntryKind::Added))
                 .bind(5, static_cast<std::int64_t>(fund));
         bindWallet(insert, 6, pot);
+        bindFeeOverride(insert, 7, feeOverride);
         insert.run();
         const EntryId id = db_.lastInsertId();
 
@@ -208,11 +225,31 @@ namespace pesa {
         const std::string name = detail::requireWallet(db_, wallet);
         if (entry->potId == wallet) return; // already there
 
-        db_.prepare("UPDATE entries SET pot_id = ? WHERE id = ?").bind(1, wallet).bind(2, id).run();
+        db_.prepare("UPDATE entries SET pot_id = ?, fee_override = NULL WHERE id = ?").bind(1, wallet).bind(2, id).run();
         const Money fee = detail::syncFee(db_, id);
         detail::recalculateDay(db_, entry->date);
         detail::writeLog(db_, LogKind::Edit, entry->name + " (" + entry->date.toString() + "): paid from " + name +
                                              feeNote(db_, fee, wallet));
+        tx.commit();
+    }
+
+    void Entries::setFeeOverride(EntryId id, std::optional<Money> fee) {
+        detail::Transaction tx(db_);
+        const auto entry = find(id);
+        if (!entry) throw Error(noEntry(id));
+        rejectFeeLine(*entry);
+        if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
+        if (entry->ruleId) throw Error("'" + entry->name + "' was posted by a rule, and rule entries are not charged a fee.");
+        checkFeeOverride(entry->fund, fee);
+        if (entry->fund != FundedFrom::Earned) throw Error("'" + entry->name + "' is paid from savings, so it has no fee.");
+
+        auto update = db_.prepare("UPDATE entries SET fee_override = ? WHERE id = ?");
+        bindFeeOverride(update, 1, fee);
+        update.bind(2, id).run();
+        const Money applied = detail::syncFee(db_, id);
+        detail::recalculateDay(db_, entry->date);
+        detail::writeLog(db_, LogKind::Edit, entry->name + " (" + entry->date.toString() + "): " +
+                                             (fee ? "fee set to " + kes(applied) : std::string("fee back to the wallet's tariff")));
         tx.commit();
     }
 

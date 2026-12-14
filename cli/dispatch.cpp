@@ -77,6 +77,22 @@ namespace cli {
                 "  pot fee <wallet> --flat <amt> | --percent <pct> | --clear\n"
                 "                                         a fee is added as its own \"Fee: ...\" entry whenever you record a payment\n"
                 "                                         from that wallet. Entries a rule posts are not charged a fee.\n\n"
+                "Wallets, tariffs and transfers (nothing here is asked while you record daily entries)\n"
+                "  wallet list | wallet add [<name>] [--type cash|bank|mobile|digital|other] [--preset <name>|none] [--default] [--yes]\n"
+                "                                         guided add shows the preset's table first: Enter accepts, u updates, c cancels\n"
+                "  wallet default <wallet> | wallet type <wallet> <type>\n"
+                "  wallet tariff [show] <wallet> | wallet tariff edit <wallet>     edit the bands with the arrow keys\n"
+                "  wallet tariff set <wallet> --preset <name> | --csv <file> | --flat <amt> | --percent <pct> | --clear [--yes]\n"
+                "  wallet tariff export <wallet> [--dir <folder>] | wallet tariff import <wallet> <file>\n"
+                "  wallet link <from> [<to>] [--preset <name> | --csv <file> | --flat <amt> | --percent <pct> | --edit | --template | --remove]\n"
+                "                                         [--dir <folder>] [--yes] the tariff for sending from one wallet to another\n"
+                "                                         (--template writes <from>to<to>_template.csv to fill in)\n"
+                "  wallet links\n"
+                "  wallet transfer <amount> --from <w1> --to <w2> [--date <d>] [--fee <n>]\n"
+                "                                         fee: your --fee, else the link, else <w1>'s tariff\n"
+                "  wallet transfers | wallet untransfer <id>\n"
+                "  wallet preset list | show <name> | edit <name> | new <name> [--type <t>] | import <name> <file> | delete <name>\n"
+                "                                         presets live in tariff_presets.csv next to the database: edit it by hand any time\n\n"
                 "Goals and funds\n"
                 "  goal add <price> <name> [--priority <n>] [--date <d>] [--savings | --earned] [--gift] [--auto] [--estimate]\n"
                 "  goal list [--bought]                   what you still want to buy, in priority order (lower first)\n"
@@ -128,10 +144,11 @@ namespace cli {
                 "  category|item forever <id>. They stop posting after their last day and pause themselves.\n\n"
                 "Days and entries  (<date> is today, tomorrow, yesterday or 2026-11-23)\n"
                 "  day [<date>]                           show a day\n"
-                "  entry add <date> <item-id> [<amount>] [--savings | --pot <wallet>]\n"
-                "  entry oneoff <date> <amount> <name> [--savings | --pot <wallet>]   (not in the catalog, no category)\n"
+                "  entry add <date> <item-id> [<amount>] [--savings | --wallet <wallet>] [--fee <n>]\n"
+                "  entry oneoff <date> <amount> <name> [--savings | --wallet <wallet>] [--fee <n>]   (not in the catalog, no category)\n"
                 "  entry pot <id> <wallet>                pay it from another wallet (its fee is worked out again)\n"
                 "  entry amount <id> <amount>\n"
+                "  entry fee <id> <amount|auto>           a fee you typed (0 = none), or back to the wallet's tariff\n"
                 "  entry fund <id> earned|savings\n"
                 "  entry delete <id>\n\n"
                 "Backups\n"
@@ -169,6 +186,7 @@ namespace cli {
         if (command == "fund") return runFund(ctx, args);
         if (command == "debt") return runDebt(ctx, args);
         if (command == "pot") return runPot(ctx, args);
+        if (command == "wallet") return runWallet(ctx, args);
         if (command == "menu") return runMenu(ctx, args);
         if (command == "help" || command == "?" || command == "--help") {
             printUsage(ctx.io);

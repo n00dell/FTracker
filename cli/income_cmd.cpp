@@ -92,7 +92,11 @@ int runIncome(Context& ctx, const Args& args) {
     Args rest = args;
     const auto oftenText = takeOption(rest, "--often");
     const auto nextText  = takeOption(rest, "--next");
-    const auto potText   = takeOption(rest, "--pot");
+    auto potText   = takeOption(rest, "--pot");
+    if (const auto walletOpt = takeOption(rest, "--wallet")) {   // for 'income add' --wallet and --pot both mean an earned wallet
+        if (potText) throw pesa::Error("Use either --wallet or --pot, not both.");
+        potText = walletOpt;
+    }
     const auto fromText  = takeOption(rest, "--from");
 
     const std::string sub = rest.size() >= 2

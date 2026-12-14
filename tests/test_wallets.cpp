@@ -1,6 +1,3 @@
-//
-// Created by lee on 12/10/26.
-//
 // FTracker/tests/test_wallets.cpp
 // Earned wallets, their transaction fees, and the fee lines that follow entries.
 #include <doctest/doctest.h>
@@ -350,17 +347,18 @@ TEST_CASE("entry add and oneoff take --pot, show the fee, and entry pot moves it
     CHECK(s.run("entry delete " + std::to_string(day[1].id)) == 1);           // the fee line is protected
 }
 
-TEST_CASE("a guided entry asks which wallet, and only when there is more than one") {
+TEST_CASE("a guided entry never asks which wallet: it uses the default wallet and its tariff") {
     Session one("today\nLunch\n250\n1\n");                                    // date, name, amount, earned
     CHECK(one.run("entry oneoff") == 0);
     CHECK_FALSE(contains(one.output(), "which wallet"));
 
-    Session two("today\nLunch\n250\n1\n2\n");                                 // ... earned, wallet 2
-    two.run("pot add M-Pesa --preset mpesa");
+    Session two("today\nLunch\n250\n1\n");                                    // the same answers, with two wallets
+    two.run("pot add M-Pesa --preset mpesa --default");
     two.out.str("");
     CHECK(two.run("entry oneoff") == 0);
-    CHECK(contains(two.output(), "Paid from which wallet"));
-    CHECK(two.app.days().view(Date::today()).entries.size() == 2);            // Lunch and its fee
+    CHECK_FALSE(contains(two.output(), "which wallet"));
+    CHECK_FALSE(contains(two.output(), "ariff"));
+    CHECK(two.app.days().view(Date::today()).entries.size() == 2);            // Lunch and its M-Pesa fee, no questions
 }
 
 TEST_CASE("status shows balances per wallet, income add and paid take a wallet") {

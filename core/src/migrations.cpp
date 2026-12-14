@@ -547,6 +547,50 @@ Migration{15, R"sql(
         ALTER TABLE categories ADD COLUMN approaching_pct INTEGER NOT NULL DEFAULT 80
             CHECK (approaching_pct BETWEEN 1 AND 100);
     )sql"},
+            // Wallet types, fee overrides, wallet-to-wallet tariff links and transfers.
+            //  - pots.wallet_type: 0 Cash, 1 Bank, 2 Mobile Money, 3 Digital, 4 Other (earned wallets only).
+            //  - entries.fee_override: a fee you typed (--fee) instead of the wallet's tariff. NULL = use the tariff.
+            //    rp_entries gets it too, so a restore point keeps it.
+            //  - wallet_links: "sending from wallet A to wallet B has THIS tariff". Same fee setup as a wallet
+            //    (fee_kind / fee_flat / fee_percent_bp, or bands in wallet_link_tiers), looked up by wallet id.
+            //  - wallet_transfers: money moved between two earned wallets. It is not income and not spending, so
+            //    earned stays the same; only the fee is a real expense (an ordinary entry, fee_entry_id).
+            Migration{19, R"sql(
+        ALTER TABLE pots ADD COLUMN wallet_type INTEGER NOT NULL DEFAULT 4 CHECK (wallet_type BETWEEN 0 AND 4);
+        ALTER TABLE entries ADD COLUMN fee_override INTEGER CHECK (fee_override IS NULL OR fee_override >= 0);
+        ALTER TABLE rp_entries ADD COLUMN fee_override INTEGER;
+
+        CREATE TABLE wallet_links (
+            id             INTEGER PRIMARY KEY,
+            from_wallet_id INTEGER NOT NULL REFERENCES pots(id),
+            to_wallet_id   INTEGER NOT NULL REFERENCES pots(id),
+            fee_kind       INTEGER NOT NULL DEFAULT 0 CHECK (fee_kind BETWEEN 0 AND 3),
+            fee_flat       INTEGER NOT NULL DEFAULT 0 CHECK (fee_flat >= 0),
+            fee_percent_bp INTEGER NOT NULL DEFAULT 0 CHECK (fee_percent_bp >= 0),
+            UNIQUE (from_wallet_id, to_wallet_id),
+            CHECK (from_wallet_id != to_wallet_id)
+        );
+        CREATE TABLE wallet_link_tiers (
+            link_id    INTEGER NOT NULL REFERENCES wallet_links(id) ON DELETE CASCADE,
+            min_amount INTEGER NOT NULL CHECK (min_amount >= 0),
+            max_amount INTEGER CHECK (max_amount IS NULL OR max_amount >= min_amount),
+            fee        INTEGER NOT NULL CHECK (fee >= 0),
+            PRIMARY KEY (link_id, min_amount)
+        );
+
+        CREATE TABLE wallet_transfers (
+            id             INTEGER PRIMARY KEY,
+            date           TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            from_wallet_id INTEGER NOT NULL REFERENCES pots(id),
+            to_wallet_id   INTEGER NOT NULL REFERENCES pots(id),
+            amount         INTEGER NOT NULL CHECK (amount > 0),
+            fee            INTEGER NOT NULL DEFAULT 0 CHECK (fee >= 0),
+            fee_source     TEXT    NOT NULL DEFAULT '',   -- override / link / wallet
+            fee_entry_id   INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+            CHECK (from_wallet_id != to_wallet_id)
+        );
+        CREATE INDEX idx_wallet_transfers_date ON wallet_transfers(date);
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

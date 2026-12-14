@@ -7,6 +7,7 @@
 #include <pesa/log.h>
 #include  <pesa/goals.h>
 #include <pesa/income.h>
+#include <pesa/wallets.h>
 #include <pesa/corrections.h>
 #include <pesa/skips.h>
 #include <pesa/restore_points.h>
@@ -23,6 +24,7 @@
 #include <pesa/planner.h>
 #include <pesa/backups.h>
 #include <pesa/wallets.h>
+#include <pesa/tariff_presets.h>
 #include <filesystem>
 #include <memory>
 
@@ -104,6 +106,10 @@ namespace pesa {
         const Debts&      debts() const;
         Wallets&          wallets();
         const Wallets&    wallets() const;
+
+        // The tariff presets file (tariff_presets.csv, next to the database).
+        TariffPresets& tariffPresets();
+        const TariffPresets& tariffPresets() const;
 
         // The front door for first-run setup: saves the settings AND opens the first period
         // (with the starting balance) in one step. Safe to run again: it never opens a second

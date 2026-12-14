@@ -1,7 +1,3 @@
-//
-// Created by lee on 12/10/26.
-//
-
 // FTracker/core/src/wallet_sql.h
 // (PRIVATE) SQL shared by Wallets and Entries: finding wallets, their balances, and the fee line of an entry.
 #pragma once
@@ -22,7 +18,10 @@ namespace pesa::detail {
     // The fee setup stored on a wallet.
     FeeSchedule loadFee(Database &db, PotId wallet);
 
-    // What is left in a wallet this period: income into it minus earned entries paid from it, up to `today`.
+    // The fee setup stored on a wallet-to-wallet link.
+    FeeSchedule loadLinkFee(Database &db, std::int64_t link);
+
+    // What is left in a wallet this period: income into it, plus transfers in, minus earned entries paid from it and transfers out, up to `today`.
     Money walletBalance(Database &db, PotId wallet, const Date &today);
 
     // Makes the fee line of one entry match the entry, the same way syncExpenseCover does for savings:

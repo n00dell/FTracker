@@ -9,7 +9,11 @@
 #include <ostream>
 #include <string_view>
 
+#include <cerrno>
+#include <iostream>
+
 #if !defined(_WIN32)
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -186,6 +190,111 @@ void runSteps(const std::vector<Step>& steps) {
             goingBack = true;
             --i;
         }
+    }
+}
+
+
+// ---------------- single keys ----------------
+
+bool Console::isTerminal() const {
+#if defined(_WIN32)
+    return false;
+#else
+    return &in_ == &std::cin && isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
+bool Console::canEditInline() const {
+    return &in_ != &std::cin || isTerminal();   // a script feeds keys through the stream; the real keyboard needs a terminal
+}
+
+#if !defined(_WIN32)
+struct Console::RawInput::Saved { termios original; };
+#else
+struct Console::RawInput::Saved {};
+#endif
+
+Console::RawInput::RawInput(Console& console) : console_(console) {
+#if !defined(_WIN32)
+    if (!console_.isTerminal()) return;
+    termios original{};
+    if (tcgetattr(STDIN_FILENO, &original) != 0) return;
+    termios raw = original;
+    raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO | ISIG);   // keys at once, no echo, Ctrl-C arrives as a key
+    raw.c_cc[VMIN] = 0;                                             // read() gives up after 0.1 s ...
+    raw.c_cc[VTIME] = 1;                                            // ... so a lone Esc can be told from an arrow key
+    if (tcsetattr(STDIN_FILENO, TCSADRAIN, &raw) != 0) return;
+    saved_ = std::make_unique<Saved>(Saved{original});
+    console_.rawActive_ = true;
+#endif
+}
+
+Console::RawInput::~RawInput() {
+#if !defined(_WIN32)
+    if (saved_) tcsetattr(STDIN_FILENO, TCSADRAIN, &saved_->original);
+#endif
+    console_.rawActive_ = false;
+}
+
+std::optional<int> Console::readByte(bool block) {
+#if !defined(_WIN32)
+    if (rawActive_) {
+        while (true) {
+            unsigned char c = 0;
+            const ssize_t n = ::read(STDIN_FILENO, &c, 1);
+            if (n == 1) return c;
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) return std::nullopt;     // the terminal went away
+            if (!block) return std::nullopt;    // the 0.1 s passed with no key
+        }
+    }
+#endif
+    (void)block;
+    const int c = in_.get();
+    if (c == std::istream::traits_type::eof()) return std::nullopt;
+    return c;
+}
+
+std::optional<KeyPress> Console::readEscape() {
+    // A scripted stream cannot "time out", so look at the next character without taking it.
+    if (!rawActive_) {
+        const int next = in_.peek();
+        if (next != '[' && next != 'O') return KeyPress{Key::Escape, 0};
+        in_.get();
+    } else {
+        const auto next = readByte(false);
+        if (!next || (*next != '[' && *next != 'O')) return KeyPress{Key::Escape, 0};
+    }
+    std::string params;
+    while (true) {
+        const auto b = readByte(true);
+        if (!b) return std::nullopt;
+        const char c = static_cast<char>(*b);
+        if (c >= 0x40 && c <= 0x7E) {                       // the final byte of the sequence
+            switch (c) {
+                case 'A': return KeyPress{Key::Up, 0};
+                case 'B': return KeyPress{Key::Down, 0};
+                case 'C': return KeyPress{Key::Right, 0};
+                case 'D': return KeyPress{Key::Left, 0};
+                case '~': if (params == "3") return KeyPress{Key::Delete, 0}; break;
+                default: break;
+            }
+            return KeyPress{Key::Escape, 0};                // Home, End, F-keys ...: not used
+        }
+        params += c;
+    }
+}
+
+std::optional<KeyPress> Console::readKey() {
+    const auto b = readByte(true);
+    if (!b) return std::nullopt;
+    switch (*b) {
+        case '\r': case '\n': return KeyPress{Key::Enter, 0};
+        case 127: case 8:     return KeyPress{Key::Backspace, 0};
+        case '\t':            return KeyPress{Key::Tab, 0};
+        case 3: case 4:       return KeyPress{Key::Interrupt, 0};     // Ctrl-C, Ctrl-D
+        case 27:              return readEscape();
+        default:              return KeyPress{Key::Char, static_cast<char>(*b)};
     }
 }
 

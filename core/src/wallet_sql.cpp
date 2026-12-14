@@ -1,6 +1,3 @@
-//
-// Created by lee on 12/10/26.
-//
 // FTracker/core/src/wallet_sql.cpp
 #include "wallet_sql.h"
 
@@ -46,6 +43,32 @@ namespace pesa::detail {
         return FeeSchedule::fromStored(kind, flat, basisPoints, std::move(tiers));
     }
 
+    FeeSchedule loadLinkFee(Database &db, std::int64_t link) {
+        FeeKind kind = FeeKind::None;
+        Money flat = 0;
+        int basisPoints = 0;
+        {
+            auto st = db.prepare("SELECT fee_kind, fee_flat, fee_percent_bp FROM wallet_links WHERE id = ?");
+            st.bind(1, link);
+            if (!st.step()) return {};
+            kind = static_cast<FeeKind>(st.integer(0));
+            flat = st.integer(1);
+            basisPoints = static_cast<int>(st.integer(2));
+        }
+        std::vector<FeeTier> tiers;
+        if (kind == FeeKind::Tiered) {
+            auto st = db.prepare("SELECT min_amount, max_amount, fee FROM wallet_link_tiers "
+                                 "WHERE link_id = ? ORDER BY min_amount");
+            st.bind(1, link);
+            while (st.step()) {
+                FeeTier tier{.from = st.integer(0), .to = std::nullopt, .fee = st.integer(2)};
+                if (!st.isNull(1)) tier.to = st.integer(1);
+                tiers.push_back(tier);
+            }
+        }
+        return FeeSchedule::fromStored(kind, flat, basisPoints, std::move(tiers));
+    }
+
     Money walletBalance(Database &db, PotId wallet, const Date &today) {
         // Two sub-selects: money in (the open period's income lines) and money out (earned entries since the
         // period started, up to today). No open period: the second sub-select finds nothing and both are 0.
@@ -55,7 +78,13 @@ namespace pesa::detail {
             "     - COALESCE((SELECT SUM(e.amount) FROM entries e "
             "                 WHERE e.funded_from = 0 AND e.kind != 3 AND e.pot_id = ?1 "
             "                 AND e.date >= (SELECT start_date FROM periods WHERE end_date IS NULL) "
-            "                 AND e.date <= ?2), 0)");
+            "                 AND e.date <= ?2), 0) "
+            "     + COALESCE((SELECT SUM(t.amount) FROM wallet_transfers t WHERE t.to_wallet_id = ?1 "
+            "                 AND t.date >= (SELECT start_date FROM periods WHERE end_date IS NULL) "
+            "                 AND t.date <= ?2), 0) "
+            "     - COALESCE((SELECT SUM(t.amount) FROM wallet_transfers t WHERE t.from_wallet_id = ?1 "
+            "                 AND t.date >= (SELECT start_date FROM periods WHERE end_date IS NULL) "
+            "                 AND t.date <= ?2), 0)");
         st.bind(1, wallet).bind(2, today.toString());
         st.step();
         return st.integer(0);
@@ -68,8 +97,9 @@ namespace pesa::detail {
         std::string date, name;
         Money amount = 0;
         PotId wallet = 0;
+        std::optional<Money> feeOverride; // a fee typed by hand (--fee) instead of the wallet's tariff
         {
-            auto st = db.prepare("SELECT date, name, amount, kind, funded_from, pot_id, rule_id, fee_for "
+            auto st = db.prepare("SELECT date, name, amount, kind, funded_from, pot_id, rule_id, fee_for, fee_override "
                                  "FROM entries WHERE id = ?");
             st.bind(1, entry);
             if (!st.step()) return 0;
@@ -82,9 +112,10 @@ namespace pesa::detail {
             name = st.text(1);
             amount = st.integer(2);
             wallet = st.integer(5);
+            if (!st.isNull(8)) feeOverride = st.integer(8);
         }
 
-        const Money fee = loadFee(db, wallet).feeFor(amount);
+        const Money fee = feeOverride ? *feeOverride : loadFee(db, wallet).feeFor(amount);
         if (fee <= 0) return 0;
 
         // kind 2 = "added by hand": a fee is a real expense, not something a rule posted.

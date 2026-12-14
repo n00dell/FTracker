@@ -75,6 +75,8 @@ const std::vector<Section>& sections() {
             {"New savings pot", {"savings", "newpot"}, K::Guided, F::EarnedAndSavings},
             {"Wallets, fees and savings pots", {"pot", "list"}, K::Read},
             {"Add a wallet, set a fee or the default", {"pot"}, K::Guided},
+            {"Wallets: tariffs, links and transfers", {"wallet"}, K::Guided, F::Earned},
+            {"Tariff presets", {"wallet", "preset", "list"}, K::Read},
         }},
         {"Goals, funds & debts", "goal, fund, debt", {"goals", "goal", "funds", "fund", "debts", "debt"}, {
             {"Goals still to buy", {"goal", "list"}, K::Read},
@@ -160,12 +162,12 @@ void printSection(Console& io, const Section& section) {
 
 // ---------------- reading what the person typed ----------------
 
-enum class Key { Enter, Refresh, Back, Quit, Number, Command };
+enum class MenuKey { Enter, Refresh, Back, Quit, Number, Command };
 
 struct Input {
-    Key key = Key::Enter;
-    std::size_t number = 0;     // for Key::Number
-    Args words;                 // for Key::Command
+    MenuKey key = MenuKey::Enter;
+    std::size_t number = 0;     // for MenuKey::Number
+    Args words;                 // for MenuKey::Command
 };
 
 Input readInput(Console& io, const std::string& prompt) {
@@ -173,28 +175,28 @@ Input readInput(Console& io, const std::string& prompt) {
     const auto line = io.readLine(prompt);
     if (!line) {                                     // the input ended (Ctrl-D, or a script ran out)
         io.out() << "\n";
-        input.key = Key::Quit;
+        input.key = MenuKey::Quit;
         return input;
     }
     const std::string lower = toLower(*line);
     if (lower.empty()) {
-        input.key = Key::Enter;
+        input.key = MenuKey::Enter;
     } else if (lower == "q" || lower == "quit" || lower == "exit") {
-        input.key = Key::Quit;
+        input.key = MenuKey::Quit;
     } else if (*line == "<") {
-        input.key = Key::Back;
+        input.key = MenuKey::Back;
     } else if (lower == "r") {
-        input.key = Key::Refresh;
+        input.key = MenuKey::Refresh;
     } else if (const auto number = parseInt(*line)) {
-        input.key = Key::Number;
+        input.key = MenuKey::Number;
         input.number = *number < 0 ? 0 : static_cast<std::size_t>(*number);
     } else {
         try {
             input.words = splitLine(*line);          // may throw for a quote that never closes
-            input.key = input.words.empty() ? Key::Enter : Key::Command;
+            input.key = input.words.empty() ? MenuKey::Enter : MenuKey::Command;
         } catch (const pesa::Error& e) {
             io.err() << "Error: " << e.what() << "\n";
-            input.key = Key::Enter;
+            input.key = MenuKey::Enter;
         }
     }
     return input;
@@ -241,17 +243,17 @@ Next afterReadout(Context& ctx, Args words) {
     while (true) {
         const Input input = readInput(io, kPausePrompt);
         switch (input.key) {
-            case Key::Enter: return Next::Stay;
-            case Key::Back: return Next::Up;
-            case Key::Quit: return Next::Leave;
-            case Key::Refresh:
+            case MenuKey::Enter: return Next::Stay;
+            case MenuKey::Back: return Next::Up;
+            case MenuKey::Quit: return Next::Leave;
+            case MenuKey::Refresh:
                 if (isReadOnly(words)) runGuarded(ctx, words);
                 else io.out() << "Nothing to refresh: that command changed something.\n";
                 break;
-            case Key::Number:
+            case MenuKey::Number:
                 io.out() << "Press Enter for the menu, or type a command.\n";
                 break;
-            case Key::Command:
+            case MenuKey::Command:
                 if (runTyped(ctx, input.words)) words = input.words;     // "r" now repeats this one
                 break;
         }
@@ -309,19 +311,19 @@ Next runSection(Context& ctx, const Section& section) {
 
         Next next = Next::Stay;
         switch (input.key) {
-            case Key::Quit: return Next::Leave;
-            case Key::Back: return Next::Up;
-            case Key::Enter:
-            case Key::Refresh:
+            case MenuKey::Quit: return Next::Leave;
+            case MenuKey::Back: return Next::Up;
+            case MenuKey::Enter:
+            case MenuKey::Refresh:
                 break;
-            case Key::Number:
+            case MenuKey::Number:
                 if (input.number < 1 || input.number > section.actions.size()) {
                     io.out() << "Please enter a number from 1 to " << section.actions.size() << ".\n";
                 } else {
                     next = runAction(ctx, section.actions[input.number - 1]);
                 }
                 break;
-            case Key::Command:
+            case MenuKey::Command:
                 if (runTyped(ctx, input.words)) next = afterReadout(ctx, input.words);
                 break;
         }
@@ -348,20 +350,20 @@ int runMenu(Context& ctx, const Args& args) {
         printTop(io);
         const Input input = readInput(io, "Choose a number (q leave, or type a command): ");
         switch (input.key) {
-            case Key::Quit:
-            case Key::Back:
+            case MenuKey::Quit:
+            case MenuKey::Back:
                 return 0;
-            case Key::Enter:
-            case Key::Refresh:
+            case MenuKey::Enter:
+            case MenuKey::Refresh:
                 break;
-            case Key::Number:
+            case MenuKey::Number:
                 if (input.number < 1 || input.number > all.size()) {
                     io.out() << "Please enter a number from 1 to " << all.size() << ".\n";
                 } else if (runSection(ctx, all[input.number - 1]) == Next::Leave) {
                     return 0;
                 }
                 break;
-            case Key::Command:
+            case MenuKey::Command:
                 if (runTyped(ctx, input.words) && afterReadout(ctx, input.words) != Next::Stay) return 0;
                 break;
         }

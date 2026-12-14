@@ -25,6 +25,9 @@ add_library(pesa_cli_lib STATIC
         backup_cmd.cpp
         period_cmd.cpp
         pot_cmd.cpp
+        include/cli/tariff_editor.h
+        tariff_editor.cpp
+        wallet_cmd.cpp
 )
 target_include_directories(pesa_cli_lib PUBLIC include)
 target_link_libraries(pesa_cli_lib PUBLIC pesa_core)

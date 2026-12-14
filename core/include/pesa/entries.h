@@ -53,19 +53,27 @@ namespace pesa {
         //
         // `wallet` is the earned wallet it is paid from (the default wallet when empty). It only makes sense for
         // FundedFrom::Earned. If that wallet charges a fee, a linked "Fee: ..." entry is added with it.
+        // `feeOverride` is a fee you typed yourself (0 = none) instead of the wallet's tariff.
         EntryId addFromItem(const Date &date, ItemId item,
                             std::optional<Money> amount = std::nullopt,
                             FundedFrom fund = FundedFrom::Earned,
-                            std::optional<PotId> wallet = std::nullopt);
+                            std::optional<PotId> wallet = std::nullopt,
+                            std::optional<Money> feeOverride = std::nullopt);
 
         // A single-day entry that is NOT in the catalog and has no category (Uncle Bill's
         // wedding). The dashboard shows it in its own "One-offs" bucket.
         EntryId addOneOff(const Date &date, std::string_view name, Money amount,
                           FundedFrom fund = FundedFrom::Earned,
-                          std::optional<PotId> wallet = std::nullopt);
+                          std::optional<PotId> wallet = std::nullopt,
+                          std::optional<Money> feeOverride = std::nullopt);
 
         // Pays an earned entry from another wallet. Its fee line is worked out again for that wallet.
+        // (Moving it to another wallet drops a typed fee: it was about the old wallet.)
         void setWallet(EntryId id, PotId wallet);
+
+        // The fee you typed for this entry (0 = no fee), or empty to go back to the wallet's tariff.
+        // The override stays through later edits of the amount.
+        void setFeeOverride(EntryId id, std::optional<Money> fee);
 
         // Changing an auto entry's amount makes it "edited" and remembers the original.
         void setAmount(EntryId id, Money amount);

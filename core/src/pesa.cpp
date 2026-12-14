@@ -5,6 +5,14 @@
 #include "migrations.h"
 
 namespace pesa {
+    namespace {
+        // tariff_presets.csv lives next to the database. An in-memory database has no folder, so no file.
+        std::filesystem::path presetsFile(const std::filesystem::path &db) {
+            if (db.string() == ":memory:" || db.empty()) return {};
+            return (db.has_parent_path() ? db.parent_path() : std::filesystem::path(".")) / "tariff_presets.csv";
+        }
+    } // namespace
+
     // Order matters: `db` must exist before the features that point at it.
     struct Pesa::Impl {
         detail::Database db;
@@ -26,11 +34,12 @@ namespace pesa {
         Backups backups;
         Debts debts;
         Wallets wallets;
+        TariffPresets presets;
 
         explicit Impl(const std::filesystem::path &file)
             : db(file), categories(db), items(db), entries(db), days(db), rules(db),
               settings(db), dailyJob(db, settings), savings(db), periods(db, settings), log(db), skips(db),
-              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file), wallets(db) {
+              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file), wallets(db), presets(presetsFile(file)) {
         }
     };
 
@@ -74,6 +83,8 @@ namespace pesa {
     const Backups&    Pesa::backups() const    { return impl_->backups; }
     Wallets&          Pesa::wallets()          { return impl_->wallets; }
     const Wallets&    Pesa::wallets() const    { return impl_->wallets; }
+    TariffPresets&    Pesa::tariffPresets()    { return impl_->presets; }
+    const TariffPresets& Pesa::tariffPresets() const { return impl_->presets; }
     DailyJob &Pesa::dailyJob() { return impl_->dailyJob; }
     const DailyJob &Pesa::dailyJob() const { return impl_->dailyJob; }
 

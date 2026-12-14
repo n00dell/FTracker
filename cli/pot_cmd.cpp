@@ -1,14 +1,9 @@
-//
-// Created by lee on 12/10/26.
-//
 // FTracker/cli/pot_cmd.cpp
 // Pots and wallets: earned wallets (M-Pesa, Cash, Bank) with their transaction fees, and savings pots.
 #include <cli/commands.h>
 
 #include <cli/display.h>
 #include <cli/pickers.h>
-
-#include "pesa/wallets.h"
 
 namespace cli {
     namespace {
@@ -30,7 +25,7 @@ namespace cli {
         }
 
         // What the person asked for with --flat / --percent / --tier / --preset / --clear. Empty = nothing asked.
-        std::optional<pesa::FeeSchedule> feeFromFlags(Args &args) {
+        std::optional<pesa::FeeSchedule> feeFromFlags(Context &ctx, Args &args) {
             const auto flat = takeOption(args, "--flat");
             const auto percent = takeOption(args, "--percent");
             const auto preset = takeOption(args, "--preset");
@@ -45,8 +40,9 @@ namespace cli {
             if (percent) return pesa::FeeSchedule::percent(parsePercentBasisPoints(*percent));
             if (!tiers.empty()) return pesa::FeeSchedule::tiered(std::move(tiers));
             if (preset) {
-                if (toLower(*preset) == "mpesa") return pesa::FeeSchedule::mpesaSendMoney();
-                throw pesa::Error("The only preset is 'mpesa' (Safaricom's send-money tariff).");
+                // The presets live in tariff_presets.csv next to the database. See 'wallet preset list'.
+                if (const auto found = ctx.app.tariffPresets().find(*preset)) return found->fee;
+                throw pesa::Error("No preset called '" + *preset + "'. See 'wallet preset list'.");
             }
             if (clear) return pesa::FeeSchedule::none();
             return std::nullopt;
@@ -69,7 +65,7 @@ namespace cli {
         const bool savingsFlag = takeFlag(rest, "--savings");
         const bool locked = takeFlag(rest, "--locked");
         const bool tied = takeFlag(rest, "--tied");
-        const auto fee = feeFromFlags(rest); // taken out now, so the rest is just words
+        const auto fee = feeFromFlags(ctx, rest); // taken out now, so the rest is just words
         if (earnedFlag && savingsFlag) throw pesa::Error("Use either --earned or --savings, not both.");
 
         const std::string sub = rest.size() >= 2
