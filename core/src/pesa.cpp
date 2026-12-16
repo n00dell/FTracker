@@ -35,11 +35,12 @@ namespace pesa {
         Debts debts;
         Wallets wallets;
         TariffPresets presets;
+        Reports reports;
 
         explicit Impl(const std::filesystem::path &file)
             : db(file), categories(db), items(db), entries(db), days(db), rules(db),
               settings(db), dailyJob(db, settings), savings(db), periods(db, settings), log(db), skips(db),
-              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file), wallets(db), presets(presetsFile(file)) {
+              restorePoints(db), goals(db, settings), income(db, settings), debts(db), planner(db, settings), backups(db, settings, file), wallets(db), presets(presetsFile(file)), reports(db, settings) {
         }
     };
 
@@ -85,6 +86,8 @@ namespace pesa {
     const Wallets&    Pesa::wallets() const    { return impl_->wallets; }
     TariffPresets&    Pesa::tariffPresets()    { return impl_->presets; }
     const TariffPresets& Pesa::tariffPresets() const { return impl_->presets; }
+    Reports&          Pesa::reports()          { return impl_->reports; }
+    const Reports&    Pesa::reports() const    { return impl_->reports; }
     DailyJob &Pesa::dailyJob() { return impl_->dailyJob; }
     const DailyJob &Pesa::dailyJob() const { return impl_->dailyJob; }
 

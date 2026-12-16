@@ -25,6 +25,65 @@ namespace cli {
             if (const auto text = takeOption(args, "--pot")) return potRef(ctx, *text);
             return ctx.app.savings().mainPot();
         }
+
+        // savings aside <amount> [--pot <pot>] [--from <wallet>] [--fee <n>]    (also: savings add ... --from <wallet>)
+        // Takes money out of an earned wallet and puts it in a pot. Same wallet as the pot = a free earmark.
+        int setMoneyAside(Context &ctx, Args &rest, const std::optional<std::string> &fromText,
+                          const std::optional<std::string> &feeText) {
+            auto &io = ctx.io;
+            auto &savings = ctx.app.savings();
+            const pesa::Date today = pesa::Date::today();
+
+            const auto potText = takeOption(rest, "--pot");
+            ArgReader reader(rest, 2);
+            const auto amountText = reader.next();
+
+            std::optional<pesa::PotId> pot;
+            std::optional<pesa::Money> amount;
+            std::optional<pesa::PotId> source;
+            std::optional<pesa::Money> fee;
+            if (potText) pot = potRef(ctx, *potText);
+            if (amountText) amount = parseAmount(*amountText);
+            if (fromText) source = walletRef(ctx, *fromText);
+            if (feeText) fee = parseAmount(*feeText);
+
+            const bool manyWallets = ctx.app.wallets().list(today).size() > 1;
+            const bool guided = !pot || !amount;
+            std::optional<pesa::PotId> home; // set when the person moves a brand-new pot to another wallet
+
+            std::vector<Step> steps;
+            if (!pot) {
+                steps.push_back({[&] {
+                    const auto pots = savings.pots();
+                    std::vector<std::string> names;
+                    for (const auto &p: pots) names.push_back(p.name + "  (" + p.walletName + ")  " + formatMoney(p.balance));
+                    pot = pots[io.askChoice("Set money aside into which pot", names, 0)].id;
+                }});
+            }
+            // The first time money goes into a pot, say which wallet the pot lives in.
+            steps.push_back({[&] {
+                const auto info = savings.findPot(*pot);
+                const bool hasHistory = std::ranges::any_of(savings.ledger(), [&](const pesa::LedgerLine &l) { return l.potId == *pot; });
+                if (hasHistory) return;
+                home = pickWallet(ctx, "Which wallet does '" + info->name + "' live in", home ? home : std::optional(info->walletId));
+            }, [&] { return guided && manyWallets && !fromText; }});
+            if (!amount) steps.push_back({[&] { amount = io.askAmount("Amount to set aside (KES)", amount); }});
+            if (!fromText) {
+                steps.push_back({[&] {
+                    const auto info = savings.findPot(*pot);
+                    const pesa::PotId pool = home.value_or(info->walletId);
+                    source = pickWallet(ctx, "Take it from which wallet (the pot's own wallet is free)", source ? source : std::optional(pool));
+                }, [&] { return guided && manyWallets; }});
+            }
+            runSteps(steps);
+
+            if (home && *home != savings.findPot(*pot)->walletId) savings.setPotWallet(*pot, *home);
+            printSetAsideResult(io, savings.setAside(today, *pot, *amount, source, fee));
+            io.out() << "\n";
+            printPots(io, savings.pots());
+            autoCoverAfterChange(ctx);
+            return 0;
+        }
     } // namespace
 
     int runStatus(Context &ctx, const Args &args) {
@@ -150,10 +209,45 @@ namespace cli {
         const bool locked = takeFlag(rest, "--locked");
         const bool tied = takeFlag(rest, "--tied");
         const bool open = takeFlag(rest, "--open");
+        const bool all = takeFlag(rest, "--all");
+        const auto fromText = takeOption(rest, "--from");
+        const auto walletText = takeOption(rest, "--wallet");
+        const auto feeText = takeOption(rest, "--fee");
         const std::string sub = rest.size() >= 2 ? rest[1] : "show";
 
         if (sub == "show") {
-            printPots(io, savings.pots());
+            printPots(io, savings.pots(all));
+            return 0;
+        }
+        if (sub == "aside" || (sub == "add" && fromText)) return setMoneyAside(ctx, rest, fromText, feeText);
+        if (sub == "asides") {
+            printSetAsides(io, savings.setAsides());
+            return 0;
+        }
+        if (sub == "unaside") {
+            ArgReader reader(rest, 2);
+            const auto text = reader.next();
+            if (!text) throw pesa::Error("Give the set-aside id (see 'savings asides').");
+            savings.undoSetAside(parseId(*text, "set-aside"));
+            io.out() << "Undone. The money is back in the wallet it came from, and any fee entry is gone too.\n";
+            return 0;
+        }
+        if (sub == "close") {
+            ArgReader reader(rest, 2);
+            pesa::PotId id = 0;
+            if (const auto text = reader.rest()) {
+                id = potRef(ctx, *text);
+            } else {
+                std::vector<pesa::Pot> pots;
+                for (auto &p: savings.pots()) if (!p.isMain) pots.push_back(std::move(p));
+                if (pots.empty()) throw pesa::Error("There is no pot to close. Main savings cannot be closed.");
+                std::vector<std::string> names;
+                for (const auto &p: pots) names.push_back(p.name + "  " + formatMoney(p.balance));
+                id = pots[io.askChoice("Close which pot", names)].id;
+            }
+            const std::string name = savings.findPot(id)->name;
+            const pesa::Money moved = savings.closePot(id, today);
+            io.out() << "Closed '" << name << "'. KES " << formatMoney(moved) << " moved to Main savings; its history is kept.\n";
             return 0;
         }
         if (sub == "ledger") {
@@ -164,6 +258,9 @@ namespace cli {
             ArgReader reader(rest, 2);
             const auto typed = reader.rest();
             std::string name = typed ? *typed : std::string();
+            std::optional<pesa::PotId> wallet;
+            if (walletText) wallet = walletRef(ctx, *walletText);
+            const bool guided = !typed || !(locked || tied || open);
             std::optional<pesa::PotKind> kind;
             if (locked) kind = pesa::PotKind::Locked;
             else if (tied) kind = pesa::PotKind::Tied;
@@ -179,9 +276,12 @@ namespace cli {
                     kind = pick == 0 ? pesa::PotKind::Open : pick == 1 ? pesa::PotKind::Locked : pesa::PotKind::Tied;
                 }});
             }
+            // Only asked when there is a real choice: more than one earned wallet.
+            steps.push_back({[&] { wallet = pickWallet(ctx, "Which wallet will this pot live in", wallet); },
+                             [&] { return guided && !walletText && ctx.app.wallets().list(today).size() > 1; }});
             runSteps(steps);
 
-            const auto id = savings.addPot(name, *kind);
+            const auto id = savings.addPot(name, *kind, wallet);
             io.out() << "Added pot #" << id << ".\n\n";
             printPots(io, savings.pots());
             return 0;

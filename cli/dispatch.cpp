@@ -65,7 +65,14 @@ namespace cli {
                 "  savings add <amount> [--pot <pot>] [<note>]\n"
                 "  savings move <amount> [--pot <pot>]    move savings into earned money\n"
                 "  savings cover <entry-id>...            pay those entries from savings\n"
-                "  savings newpot <name> [--locked | --tied]\n\n"
+                "  savings newpot <name> [--locked | --tied] [--wallet <wallet>]   a pot lives in a wallet (default: the default wallet)\n"
+                "  savings add <amount> --from <wallet> [--pot <pot>] [--fee <n>]   set money aside (same as 'savings aside')\n"
+                "  savings aside <amount> [--pot <pot>] [--from <wallet>] [--fee <n>]\n"
+                "                                         takes money out of earned and puts it in a pot. From the pot's own wallet it is\n"
+                "                                         only earmarked: no fee. From another wallet it costs that move's tariff, once\n"
+                "  savings asides | savings unaside <id>  what was set aside, and undo one\n"
+                "  savings close [<pot>]                  move what is left to Main savings and close the pot (history kept)\n"
+                "  savings [--all]                        --all also lists closed pots\n\n"
                 "Pots and wallets  (earned money lives in wallets such as M-Pesa, Cash, Bank; savings pots are separate)\n"
                 "  pot list                               wallets with their balances and fees, then the savings pots\n"
                 "  pot add <name> [--default] [--preset mpesa | --flat <amt> | --percent <pct> | --tier <from>-<to>:<fee>...]\n"
@@ -101,6 +108,11 @@ namespace cli {
                 "  goal buy <id> [--how savings|move|earned] [--pot <pot>] [--price <actual>]\n"
                 "  goal delete <id>\n"
                 "  goal due                               goals whose date has come\n"
+                "  goal add ... --pot <pot> --expiry <date>   a goal can live in a pot and have a deadline (edit: --pot, --nopot,\n"
+                "                                         --expiry, --noexpiry). A pot's money goes to its goals by priority, then expiry\n"
+                "  goal fund <id> [<amount>] [--from <wallet>]   set money aside into the goal's pot\n"
+                "  goal waterfall [<pot>]                 who gets what in each goal pot, with urgency and missed-deadline warnings\n"
+                "  goal buy <id> [--keep-open] [--yes]    the last goal of a pot sweeps the leftover to Main savings and closes the pot\n"
                 "  fund add <target> <name> [--pot <pot>] [--date <date>]   a target you save towards, tracked against a pot\n"
                 "  fund date <id> <date|none>             set or clear the fund's target date\n"
                 "  fund list\n"
@@ -156,6 +168,11 @@ namespace cli {
                 "  backup list                            the copies, newest first\n"
                 "  backup restore [<number|file>]         replace everything with a backup (saves your current data first)\n"
                 "  backup export                          CSV files for a spreadsheet (not locked, not a backup)\n\n"
+                "Reports  (what you spent, what is normal for you, and how long a target takes)\n"
+                "  report [daily|weekly|period|monthly] [--json]   spending, fees (kept apart) and the pace for that window\n"
+                "  report --from <date> [--to <date>]     your own dates\n"
+                "  report target goal <id> | fund <id> | <amount> [--deadline <date>] [--floor <monthly amount>] [--json]\n"
+                "                                         how long a goal, a pot target or any amount takes, and whether a deadline fits\n\n"
                 "Log\n"
                 "  log [all|auto|edits|savings|skipped|issues] [--limit <n>]   what happened, newest first\n\n"
                 "In the shell: help, exit. Names with spaces can be typed with or without \"quotes\".\n";
@@ -187,6 +204,7 @@ namespace cli {
         if (command == "debt") return runDebt(ctx, args);
         if (command == "pot") return runPot(ctx, args);
         if (command == "wallet") return runWallet(ctx, args);
+        if (command == "report") return runReport(ctx, args);
         if (command == "menu") return runMenu(ctx, args);
         if (command == "help" || command == "?" || command == "--help") {
             printUsage(ctx.io);

@@ -64,6 +64,8 @@ add_library(pesa_core STATIC
         src/wallet_sql.cpp
         include/pesa/tariff_presets.h
         src/tariff_presets.cpp
+        include/pesa/reports.h
+        src/reports.cpp
 )
 
 # PUBLIC: anything linking pesa_core can #include <pesa/pesa.h>

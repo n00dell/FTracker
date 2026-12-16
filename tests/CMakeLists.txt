@@ -36,6 +36,9 @@ add_executable(pesa_tests
         test_budgets.cpp
         test_cli_menu.cpp
         test_tariffs.cpp
+        test_set_aside.cpp
+        test_goal_pots.cpp
+        test_reports.cpp
 )
 target_link_libraries(pesa_tests PRIVATE pesa_core pesa_cli_lib doctest::doctest)
 include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)

@@ -654,7 +654,8 @@ namespace cli {
     }
 
     void printPots(Console &io, const std::vector<pesa::Pot> &pots) {
-        Table table({{"ID", Table::Align::Right}, {"Pot"}, {"Kind"}, {"Balance", Table::Align::Right}});
+        Table table({{"ID", Table::Align::Right}, {"Pot"}, {"Kind"}, {"Wallet"}, {"Balance", Table::Align::Right},
+                     {"Status"}});
         pesa::Money total = 0;
         for (const pesa::Pot &p: pots) {
             const char *kind = p.kind == pesa::PotKind::Locked
@@ -662,7 +663,9 @@ namespace cli {
                                    : p.kind == pesa::PotKind::Tied
                                          ? "contributions only"
                                          : "spendable";
-            table.addRow({std::to_string(p.id), p.name, kind, formatMoney(p.balance)});
+            table.addRow({std::to_string(p.id), p.name, kind, p.walletName, formatMoney(p.balance),
+                          p.archived ? "closed" : ""},
+                         p.archived ? Style::Dim : Style::Normal);
             total += p.balance;
         }
         table.print(io);
@@ -736,7 +739,7 @@ namespace cli {
         }
         Table table({
             {"ID", Table::Align::Right}, {"Priority", Table::Align::Right}, {"Goal"},
-            {"Price", Table::Align::Right}, {"Date"}, {"From"}, {"Status"}
+            {"Price", Table::Align::Right}, {"Date"}, {"Expires"}, {"From"}, {"Pot"}, {"Status"}
         });
         for (const pesa::GoalStatus &s: goals) {
             const pesa::Goal &g = s.goal;
@@ -751,7 +754,9 @@ namespace cli {
                              std::to_string(g.id), std::to_string(g.priority), g.name,
                              (g.isEstimate ? "~" : "") + formatMoney(g.amount),
                              g.dueDate ? g.dueDate->toString() : "-",
-                             g.fundedFrom == pesa::FundedFrom::Earned ? "earned" : "savings", status
+                             g.expiryDate ? g.expiryDate->toString() : "-",
+                             g.fundedFrom == pesa::FundedFrom::Earned ? "earned" : "savings",
+                             s.potName.empty() ? "-" : s.potName, status
                          },
                          g.donated ? Style::Normal : s.covered ? Style::Green : Style::Yellow);
         }

@@ -25,6 +25,7 @@
 #include <pesa/backups.h>
 #include <pesa/wallets.h>
 #include <pesa/tariff_presets.h>
+#include <pesa/reports.h>
 #include <filesystem>
 #include <memory>
 
@@ -106,6 +107,9 @@ namespace pesa {
         const Debts&      debts() const;
         Wallets&          wallets();
         const Wallets&    wallets() const;
+
+        Reports&          reports();
+        const Reports&    reports() const;
 
         // The tariff presets file (tariff_presets.csv, next to the database).
         TariffPresets& tariffPresets();

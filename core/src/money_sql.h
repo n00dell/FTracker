@@ -29,6 +29,12 @@ namespace pesa::detail {
     // savings (and not skipped) a fresh line is added. Calling it twice changes nothing.
     void syncExpenseCover(Database &db, EntryId entry);
 
+    // Is this entry the principal of a "set money aside"? Such an entry belongs to its set-aside: it cannot be edited alone.
+    bool isSetAside(Database &db, EntryId entry);
+
+    // Deleting that entry undoes the whole set-aside: the pot's ledger line and the set-aside row go too.
+    void dropSetAside(Database &db, EntryId entry);
+
     // For deleting an entry: removes its ledger line (the refund).
     void dropExpenseCover(Database &db, EntryId entry);
 } // namespace pesa::detail

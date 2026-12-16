@@ -591,6 +591,37 @@ Migration{15, R"sql(
         );
         CREATE INDEX idx_wallet_transfers_date ON wallet_transfers(date);
     )sql"},
+
+            // Wallet-backed savings pots, goal pots / expiry dates, and set-asides.
+            //  - pots.wallet_id: the earned wallet a savings pot physically lives in (existing pots go to the default wallet).
+            //  - pots.archived: 1 = a closed pot. It stays in the file so its ledger history is kept.
+            //  - goals.pot_id: optional pot a goal is saved in (NULL = a general goal). goals.expiry_date: the deadline.
+            //  - set_asides: one row per "set money aside" from a wallet into a pot. The principal leaves earned as an
+            //    ordinary one-off entry (entry_id) and enters the pot as a ledger line (ledger_id). No foreign keys on those
+            //    two ids on purpose: a restore point deletes and re-inserts entries with the same ids.
+            Migration{20, R"sql(
+        ALTER TABLE pots ADD COLUMN wallet_id INTEGER REFERENCES pots(id);
+        ALTER TABLE pots ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1));
+        UPDATE pots SET wallet_id = (SELECT id FROM pots WHERE pool = 1 AND is_default = 1) WHERE pool = 0;
+
+        ALTER TABLE goals ADD COLUMN pot_id INTEGER REFERENCES pots(id);
+        ALTER TABLE goals ADD COLUMN expiry_date TEXT
+            CHECK (expiry_date IS NULL OR expiry_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]');
+
+        CREATE TABLE set_asides (
+            id               INTEGER PRIMARY KEY,
+            date             TEXT    NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+            pot_id           INTEGER NOT NULL REFERENCES pots(id),
+            source_wallet_id INTEGER NOT NULL REFERENCES pots(id),
+            amount           INTEGER NOT NULL CHECK (amount > 0),
+            fee              INTEGER NOT NULL DEFAULT 0 CHECK (fee >= 0),
+            fee_source       TEXT    NOT NULL DEFAULT '',
+            same_wallet      INTEGER NOT NULL DEFAULT 0 CHECK (same_wallet IN (0, 1)),
+            entry_id         INTEGER,
+            ledger_id        INTEGER
+        );
+        CREATE INDEX idx_set_asides_entry ON set_asides(entry_id);
+    )sql"},
         };
 
         // While tables are being rebuilt, foreign keys must be switched off (SQLite ignores

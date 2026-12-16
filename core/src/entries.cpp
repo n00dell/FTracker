@@ -80,6 +80,14 @@ namespace pesa {
             }
         }
 
+        // The principal of a "set money aside" belongs to its set-aside: edit it through 'savings', not here.
+        void rejectSetAside(detail::Database &db, const Entry &entry) {
+            if (detail::isSetAside(db, entry.id)) {
+                throw Error("'" + entry.name + "' is money set aside for a savings pot. Change it with 'savings', or "
+                            "delete this entry to undo the whole set-aside.");
+            }
+        }
+
         // Changes where an entry is paid from and keeps the ledger (and the fee line) in step. It writes no log line:
         // each caller describes what happened in its own words (one line, not one per entry).
         void changeFund(detail::Database &db, EntryId id, FundedFrom fund) {
@@ -173,6 +181,7 @@ namespace pesa {
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
         rejectFeeLine(*entry);
+        rejectSetAside(db_, *entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->amount == amount) return; // nothing changes, so it is not "edited" (and not logged)
 
@@ -201,6 +210,7 @@ namespace pesa {
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
         rejectFeeLine(*entry);
+        rejectSetAside(db_, *entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->fund == fund) return; // already there: nothing to change or log
 
@@ -218,6 +228,7 @@ namespace pesa {
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
         rejectFeeLine(*entry);
+        rejectSetAside(db_, *entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->fund != FundedFrom::Earned) {
             throw Error("'" + entry->name + "' is paid from savings. Move it back to earned before choosing a wallet.");
@@ -238,6 +249,7 @@ namespace pesa {
         const auto entry = find(id);
         if (!entry) throw Error(noEntry(id));
         rejectFeeLine(*entry);
+        rejectSetAside(db_, *entry);
         if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
         if (entry->ruleId) throw Error("'" + entry->name + "' was posted by a rule, and rule entries are not charged a fee.");
         checkFeeOverride(entry->fund, fee);
@@ -260,6 +272,7 @@ namespace pesa {
         rejectFeeLine(*entry);
 
         detail::dropExpenseCover(db_, id); // deleting an entry paid from savings refunds the pot
+        detail::dropSetAside(db_, id); // deleting a set-aside's principal undoes the set-aside
         db_.prepare("DELETE FROM entries WHERE id = ?").bind(1, id).run(); // its fee line goes with it (ON DELETE CASCADE)
         detail::recalculateDay(db_, entry->date);
         detail::writeLog(db_, LogKind::Manual, "Deleted " + entry->name + ": " + kes(entry->amount) + " on " +
@@ -279,6 +292,7 @@ namespace pesa {
             const auto entry = find(id);
             if (!entry) throw Error(noEntry(id));
             rejectFeeLine(*entry);
+        rejectSetAside(db_, *entry);
             if (entry->kind == EntryKind::Skipped) throw Error("A skipped entry cannot be edited.");
             if (entry->fund == FundedFrom::Savings) continue; // already covered
             changeFund(db_, id, FundedFrom::Savings);

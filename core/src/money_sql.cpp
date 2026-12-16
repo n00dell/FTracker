@@ -14,11 +14,12 @@ namespace pesa::detail {
     }
 
     std::string requirePot(Database &db, PotId id) {
-        auto st = db.prepare("SELECT name, pool FROM pots WHERE id = ?");
+        auto st = db.prepare("SELECT name, pool, archived FROM pots WHERE id = ?");
         st.bind(1, id);
         if (!st.step()) throw Error("No pot with id " + std::to_string(id) + ".");
         // Savings code only deals in savings pots: an earned wallet has no ledger.
         if (st.integer(1) != 0) throw Error("'" + st.text(0) + "' is an earned wallet, not a savings pot.");
+        if (st.integer(2) != 0) throw Error("'" + st.text(0) + "' is a closed pot. Its history is kept, but it takes no new money.");
         return st.text(0);
     }
 
@@ -62,5 +63,17 @@ namespace pesa::detail {
                    "FROM entries e WHERE e.id = ?1 AND e.funded_from = 1 AND e.kind != 3")
                 .bind(1, entry)
                 .run();
+    }
+
+    bool isSetAside(Database &db, EntryId entry) {
+        auto st = db.prepare("SELECT 1 FROM set_asides WHERE entry_id = ?");
+        st.bind(1, entry);
+        return st.step();
+    }
+
+    void dropSetAside(Database &db, EntryId entry) {
+        db.prepare("DELETE FROM ledger WHERE id IN (SELECT ledger_id FROM set_asides WHERE entry_id = ?)")
+                .bind(1, entry).run();
+        db.prepare("DELETE FROM set_asides WHERE entry_id = ?").bind(1, entry).run();
     }
 } // namespace pesa::detail

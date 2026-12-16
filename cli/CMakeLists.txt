@@ -28,6 +28,8 @@ add_library(pesa_cli_lib STATIC
         include/cli/tariff_editor.h
         tariff_editor.cpp
         wallet_cmd.cpp
+        report_cmd.cpp
+        display_reports.cpp
 )
 target_include_directories(pesa_cli_lib PUBLIC include)
 target_link_libraries(pesa_cli_lib PUBLIC pesa_core)

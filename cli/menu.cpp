@@ -64,6 +64,9 @@ const std::vector<Section>& sections() {
             {"Income this period", {"income", "list"}, K::Read},
             {"Add income", {"income", "add"}, K::Guided, F::Earned},
             {"Pay raises and expected income", {"income"}, K::Guided},
+            {"Report", {"report"}, K::Read},
+            {"Target calculator", {"report", "target"}, K::Read, F::None, Ask::Words,
+             "What to plan: goal 3, fund 1 or an amount (add --deadline <date>)"},
         }},
         {"Savings, wallets & fees", "savings, pot", {"savings", "wallets", "wallet", "fees", "fee", "pots", "pot"}, {
             {"Savings pots", {"savings"}, K::Read},
@@ -77,11 +80,13 @@ const std::vector<Section>& sections() {
             {"Add a wallet, set a fee or the default", {"pot"}, K::Guided},
             {"Wallets: tariffs, links and transfers", {"wallet"}, K::Guided, F::Earned},
             {"Tariff presets", {"wallet", "preset", "list"}, K::Read},
+            {"Set money aside", {"savings", "aside"}, K::Guided, F::EarnedAndSavings},
         }},
         {"Goals, funds & debts", "goal, fund, debt", {"goals", "goal", "funds", "fund", "debts", "debt"}, {
             {"Goals still to buy", {"goal", "list"}, K::Read},
             {"Goals you bought", {"goal", "list", "--bought"}, K::Read},
             {"Add, buy, change or delete a goal", {"goal"}, K::Guided, F::EarnedAndSavings},
+            {"Goal pots: who gets what", {"goal", "waterfall"}, K::Read},
             {"Funds you save towards", {"fund", "list"}, K::Read},
             {"Add, change or delete a fund", {"fund"}, K::Guided},
             {"Debts and the net position", {"debt", "list"}, K::Read},
@@ -213,7 +218,7 @@ bool isReadOnly(const Args& words) {
     const std::string& command = words[0];
     const std::string sub = (words.size() > 1 && !words[1].starts_with("--")) ? words[1] : std::string();
 
-    if (command == "day" || command == "status" || command == "log" || command == "job" || command == "help") return true;
+    if (command == "day" || command == "status" || command == "report" || command == "log" || command == "job" || command == "help") return true;
     if (command == "savings") return sub.empty() || sub == "show" || sub == "ledger";
     if (command == "catalog" || command == "settings") return sub.empty() || sub == "show";
     if (command == "restore") return words.size() == 1;

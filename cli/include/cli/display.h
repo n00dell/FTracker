@@ -110,4 +110,13 @@ namespace cli {
     void printDebts(Console& io, const std::vector<pesa::Debt>& debts);
     void printDebtPosition(Console& io, const pesa::DebtPosition& position);
     void printDebtPayments(Console& io, const std::vector<pesa::DebtPayment>& payments);
+
+    // Savings pots that live in a wallet, and the money set aside into them.
+    void printSetAsideResult(Console& io, const pesa::SetAsideResult& result);
+    void printSetAsides(Console& io, const std::vector<pesa::SetAside>& asides);
+    // Each pot's balance shared out over its goals, with the urgency badge and any missed-deadline warnings.
+    void printWaterfalls(Console& io, const std::vector<pesa::PotWaterfall>& pots);
+    // Reports and the target calculator (display_reports.cpp).
+    void printReport(Console& io, const pesa::ReportSummary& summary);
+    void printTargetPlan(Console& io, const pesa::TargetPlan& plan);
 } // namespace cli

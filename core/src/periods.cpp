@@ -298,6 +298,7 @@ namespace pesa {
             auto st = db_.prepare("SELECT id, amount, amount + COALESCE((SELECT f.amount FROM entries f "
                                   "WHERE f.fee_for = entries.id), 0) FROM entries "
                                   "WHERE funded_from = 0 AND kind != 3 AND fee_for IS NULL "
+                                  "AND id NOT IN (SELECT entry_id FROM set_asides WHERE entry_id IS NOT NULL) "
                                   "AND date >= ? AND date <= ? ORDER BY date DESC, id DESC");
             st.bind(1, s.period.start.toString()).bind(2, today.toString());
             while (remaining < 0 && st.step()) {

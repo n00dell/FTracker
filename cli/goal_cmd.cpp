@@ -64,6 +64,12 @@ int runGoal(Context& ctx, const Args& args) {
     const auto amountText   = takeOption(rest, "--amount");
     const auto howText      = takeOption(rest, "--how");
     const auto potText      = takeOption(rest, "--pot");
+    const bool noPot        = takeFlag(rest, "--nopot");
+    const bool noExpiry     = takeFlag(rest, "--noexpiry");
+    const bool keepOpen     = takeFlag(rest, "--keep-open");
+    const bool yes          = takeFlag(rest, "--yes");
+    const auto expiryText   = takeOption(rest, "--expiry");
+    const auto fromText     = takeOption(rest, "--from");
     if (savingsFlag && earnedFlag) throw pesa::Error("Use either --savings or --earned, not both.");
     if (gift && noGift) throw pesa::Error("Use either --gift or --nogift, not both.");
     if (autoBuy && noAuto) throw pesa::Error("Use either --auto or --noauto, not both.");
@@ -71,12 +77,42 @@ int runGoal(Context& ctx, const Args& args) {
     const std::string sub = rest.size() >= 2
         ? rest[1]
         : chooseSubcommand(io, "Goals", {{"Add a goal", "add"}, {"List goals", "list"}, {"Change a goal", "edit"},
-                                         {"Buy a goal", "buy"}, {"Delete a goal", "delete"}, {"What is due", "due"}});
+                                         {"Buy a goal", "buy"}, {"Delete a goal", "delete"}, {"What is due", "due"},
+                                         {"Set money aside for a goal", "fund"}, {"Goal pots: who gets what", "waterfall"}});
     ArgReader reader(rest, 2);
 
     if (sub == "list") {
         if (boughtList) printBoughtGoals(io, goals.list(true));
         else            printGoals(io, goals.statuses(today));
+        return 0;
+    }
+
+    if (sub == "waterfall") {   // goal waterfall [<pot>]
+        if (const auto text = reader.next()) printWaterfalls(io, {goals.waterfall(potRef(ctx, *text), today)});
+        else printWaterfalls(io, goals.waterfalls(today));
+        return 0;
+    }
+
+    if (sub == "fund") {   // goal fund <id> [<amount>] [--from <wallet>]
+        const auto id = goalIdArg(ctx, reader, "Set money aside for which goal");
+        const auto goal = goals.find(id);
+        if (!goal) throw pesa::Error("No goal with id " + std::to_string(id) + ".");
+        if (!goal->potId) {
+            throw pesa::Error("'" + goal->name + "' has no pot. Give it one: goal edit " + std::to_string(id) + " --pot <pot>");
+        }
+        std::optional<pesa::Money> suggestion;   // what the goal is still short of inside its pot
+        for (const auto& e : goals.waterfall(*goal->potId, today).goals) {
+            if (e.goal.id == id && e.shortBy > 0) suggestion = e.shortBy;
+        }
+        const auto amountWord = reader.next();
+        const pesa::Money amount = amountWord ? parseAmount(*amountWord) : io.askAmount("Amount to set aside (KES)", suggestion);
+        std::optional<pesa::PotId> source;
+        if (fromText) source = walletRef(ctx, *fromText);
+
+        printSetAsideResult(io, ctx.app.savings().setAside(today, *goal->potId, amount, source));
+        io.out() << "\n";
+        printWaterfalls(io, {goals.waterfall(*goal->potId, today)});
+        autoCoverAfterChange(ctx);
         return 0;
     }
 
@@ -107,9 +143,15 @@ int runGoal(Context& ctx, const Args& args) {
                    .fundedFrom = savingsFlag ? pesa::FundedFrom::Savings : pesa::FundedFrom::Earned,
                    .donated = gift, .autoBuy = autoBuy, .isEstimate = estimate};
         if (dateText) goal.dueDate = parseDate(*dateText);
+        if (expiryText) goal.expiryDate = parseDate(*expiryText);
+        if (potText) {
+            if (earnedFlag) throw pesa::Error("A goal in a pot is paid from savings. Leave out --earned, or leave out --pot.");
+            goal.potId = potRef(ctx, *potText);
+        }
 
         const auto id = goals.add(goal);
-        io.out() << "Added goal #" << id << " (priority " << priority << ").\n\n";
+        io.out() << "Added goal #" << id << " (priority " << priority << ")"
+                 << (potText ? ", saved in pot '" + *potText + "'" : std::string()) << ".\n\n";
         printGoals(io, goals.statuses(today));
         return 0;
     }
@@ -129,6 +171,10 @@ int runGoal(Context& ctx, const Args& args) {
         if (noGift)       { edit.donated = false;                   changed = true; }
         if (autoBuy)      { edit.autoBuy = true;                    changed = true; }
         if (noAuto)       { edit.autoBuy = false;                   changed = true; }
+        if (potText)      { edit.potId = potRef(ctx, *potText);     changed = true; }
+        if (noPot)        { edit.clearPot = true;                   changed = true; }
+        if (expiryText)   { edit.expiryDate = parseDate(*expiryText); changed = true; }
+        if (noExpiry)     { edit.clearExpiry = true;                changed = true; }
         if (!changed) throw pesa::Error("Say what to change, for example --amount 12,000 or --date 2026-12-20.");
         if (estimate)     { edit.isEstimate = true;                 changed = true; }
         if (exact)        { edit.isEstimate = false;                changed = true; }
@@ -174,7 +220,7 @@ int runGoal(Context& ctx, const Args& args) {
         const pesa::Money cost = price.value_or(goal->amount);
 
         if (!goal->donated && method != pesa::BuyMethod::FromEarned) {   // warn first; nothing is blocked
-            const auto info = ctx.app.savings().findPot(pot.value_or(ctx.app.savings().mainPot()));
+            const auto info = ctx.app.savings().findPot(goal->potId.value_or(pot.value_or(ctx.app.savings().mainPot())));
             if (info && info->kind == pesa::PotKind::Locked) {
                 io.out() << "Note: '" << info->name << "' is a locked pot. Taking money out early may cost you.\n";
             }
@@ -182,11 +228,26 @@ int runGoal(Context& ctx, const Args& args) {
                 io.out() << "Note: '" << info->name << "' only has " << formatMoney(info->balance) << ".\n";
             }
         }
-        goals.buy(id, method, today, pot, price);
+
+        // The last open goal of a pot: the leftover goes to Main savings and the pot closes. Say so, and let the person decline.
+        pesa::CloseOut closeOut = keepOpen ? pesa::CloseOut::LeaveOpen : pesa::CloseOut::Sweep;
+        if (!keepOpen && !yes) {
+            if (const auto closing = goals.potClosingWith(id)) {
+                io.out() << "This is the last open goal in '" << closing->name << "'. Once it is bought, whatever is left in the pot "
+                         << "moves to Main savings and the pot is closed (its history is kept).\n";
+                if (!io.askYesNo("Close the pot and move what is left to Main savings?", true)) closeOut = pesa::CloseOut::LeaveOpen;
+            }
+        }
+        const auto done = goals.buy(id, method, today, pot, price, closeOut);
         io.out() << "Marked '" << goal->name << "' as bought"
                  << (goal->donated ? std::string() : " for KES " + formatMoney(cost))
                  << (goal->isEstimate && !goal->donated ? " (estimated " + formatMoney(goal->amount) + ")" : std::string())
                  << ".\n";
+        if (done.fee > 0) io.out() << "  The wallet's spending fee, KES " << formatMoney(done.fee) << ", was charged once to the pot.\n";
+        if (done.potClosed) {
+            io.out() << "  '" << done.potName << "' is complete: KES " << formatMoney(done.swept)
+                     << " moved to Main savings and the pot is closed.\n";
+        }
         autoCoverAfterChange(ctx);
         return 0;
     }
