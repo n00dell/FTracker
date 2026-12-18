@@ -114,7 +114,7 @@ TEST_CASE(
 TEST_CASE(
     "item add walks through category, name and amount"
 ) {
-    Session s("1\nMilk\n60\n");
+    Session s("1\nMilk\n60\n\n");
     s.app.categories().add("Food");
     CHECK(s.run("item add") == 0);
 
@@ -128,7 +128,7 @@ TEST_CASE(
 TEST_CASE(
     "wrong answers are explained and asked again"
 ) {
-    Session s("1\nMilk\nabc\n0\n60\n"); // bad amount, zero, then 60
+    Session s("1\nMilk\nabc\n0\n60\n\n"); // bad amount, zero, then 60
     s.app.categories().add("Food");
     CHECK(s.run("item add") == 0);
     CHECK(contains(s.output(), "whole number"));
@@ -154,7 +154,7 @@ TEST_CASE(
 TEST_CASE(
     "entry oneoff asks for the day, name, amount and where the money comes from"
 ) {
-    Session s("2026-11-23\nUncle Bill's wedding\n1,500\n2\n"); // date, name, amount, savings
+    Session s("2026-11-23\nUncle Bill's wedding\n1,500\ny\n\n2\n"); // date, name, amount, extras: yes, same date, savings
     s.app.categories().add("Food");
     CHECK(s.run("entry oneoff") == 0);
 
@@ -221,7 +221,7 @@ TEST_CASE(
 TEST_CASE(
     "catalog add asks whether it is a category or an item"
 ) {
-    Session s("2\n1\nBread\n55\n"); // an item; category 1; name; amount
+    Session s("2\n1\nBread\n55\n\n"); // an item; category 1; name; amount
     s.app.categories().add("Food");
     CHECK(s.run("catalog add") == 0);
     REQUIRE(s.app.items().list().size() == 1);
@@ -242,7 +242,7 @@ TEST_CASE(
     CHECK(s.app.items().find(milk)->defaultAmount == 75);
     CHECK(contains(s.output(), "Milk")); // the catalog is shown again afterwards
 
-    Session add("1\n2\nBread\n55\n"); // pick the category; 'Add an item to it'; name; amount
+    Session add("1\n2\nBread\n55\n\n"); // pick the category; 'Add an item to it'; name; amount
     add.app.categories().add("Food");
     CHECK(add.run("catalog edit") == 0);
     CHECK(add.app.items().list()[0].name == "Bread");
@@ -251,7 +251,7 @@ TEST_CASE(
 TEST_CASE(
     "catalog edit on Misc only offers adding an item"
 ) {
-    Session s("1\n1\nBank fee\n30\n"); // Misc is the only line; its only action; name; amount
+    Session s("1\n1\nBank fee\n30\n\n"); // Misc is the only line; its only action; name; amount
     CHECK(s.run("catalog edit") == 0);
     REQUIRE(s.app.items().list().size() == 1);
     CHECK(s.app.items().list()[0].categoryName == "Misc");
@@ -488,7 +488,7 @@ TEST_CASE("auto-cover and the payday policy are settings, and the warning lists 
 }
 
 TEST_CASE("q leaves, < goes back one question, and the earlier answer is the default") {
-    Session back("2026-11-23\nWrong\n<\nRight\n500\n1\n");
+    Session back("2026-11-23\nWrong\n<\nRight\n500\n\n");
     // date, name, amount: back to the name, new name, amount, earned
     CHECK(back.run("entry oneoff") == 0);
     const auto day = back.app.days().view(kDay);

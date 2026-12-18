@@ -10,6 +10,7 @@ namespace cli {
             return 2;
         }
         const pesa::Date date = args.size() == 2 ? parseDate(args[1]) : pesa::Date::today();
+        ctx.focus.date = date;
         printDay(ctx.io, ctx.app.days().view(date));
         return 0;
     }

@@ -667,5 +667,5 @@ TEST_CASE("the menu offers the report, the target calculator, set money aside an
     CHECK(contains(savings.output(), "Set money aside"));
     Session goals("4\nq\n");
     goals.run("menu");
-    CHECK(contains(goals.output(), "Goal pots: who gets what"));
+    CHECK(contains(goals.output(), "Goal waterfall & deadlines"));
 }

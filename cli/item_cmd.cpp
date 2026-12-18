@@ -3,6 +3,7 @@
 
 #include <cli/display.h>
 #include <cli/pickers.h>
+#include <cli/wizard.h>
 
 namespace cli {
 
@@ -50,21 +51,44 @@ int runItem(Context& ctx, const Args& args) {
         const auto nameText = reader.rest();
         if (amountText) amount = parseAmount(*amountText);
         if (nameText) name = *nameText;
-
-        std::vector<Step> steps;
-        if (!category)   steps.push_back({[&] { category = pickCategory(ctx, pesa::Visibility::ActiveOnly, "Which category", {}, category); }});
-        if (!nameText)   steps.push_back({[&] { name = io.askText("Item name", name.empty() ? std::nullopt : std::optional(name)); }});
-        if (!amountText) steps.push_back({[&] { amount = io.askAmount("Default amount", amount); }});
-        runSteps(steps);
-
         std::optional<pesa::Date> until;
         if (untilText) until = parseDate(*untilText);
 
-        const auto id = items.add({.categoryId = *category, .name = name, .defaultAmount = *amount, .expiresOn = until});
-        const auto item = items.find(id);
-        io.out() << "Added '" << item->name << "' (#" << id << ") to " << item->categoryName << ": "
-                 << formatMoney(item->defaultAmount) << (until ? ", in use until " + until->toString() : std::string())
-                 << ". To post it automatically, put it in a rule ('rule add').\n";
+        const auto save = [&](std::optional<pesa::Date> last) {
+            const auto id = items.add({.categoryId = *category, .name = name, .defaultAmount = *amount, .expiresOn = last});
+            const auto item = items.find(id);
+            ctx.focus.item = id;
+            io.out() << "Added '" << item->name << "' (#" << id << ") to " << item->categoryName << ": "
+                     << formatMoney(item->defaultAmount) << (last ? ", in use until " + last->toString() : std::string())
+                     << ". To post it automatically, put it in a rule ('rule add').\n";
+        };
+
+        if (category && amount && nameText) {
+            save(until);
+            return 0;
+        }
+
+        repeatAdding(io, [&](bool first) {
+            if (!first) {          // the category is sticky: only the name and amount are asked again
+                name.clear();
+                amount.reset();
+            }
+            std::optional<pesa::Date> last = until;
+            bool extras = false;
+            std::vector<Step> steps;
+            if (!category) steps.push_back({[&] { category = pickCategory(ctx, pesa::Visibility::ActiveOnly, "Which category", {}, category); }});
+            if (!first || !nameText) steps.push_back({[&] { name = io.askText("Item name", name.empty() ? std::nullopt : std::optional(name)); }});
+            if (!first || !amountText) steps.push_back({[&] { amount = io.askAmount("Default amount", amount); }});
+            steps.push_back({[&] {
+                extras = askExtras(io, "category: " + ctx.app.categories().find(*category)->name +
+                                       ", until: " + (last ? last->toString() : std::string("forever")));
+            }});
+            steps.push_back({[&] { category = pickCategory(ctx, pesa::Visibility::ActiveOnly, "Which category", {}, category); },
+                             [&] { return extras; }});
+            steps.push_back({[&] { last = io.askOptionalDate("Last day it is in use"); }, [&] { return extras; }});
+            runSteps(steps);
+            save(last);
+        });
         return 0;
     }
     if (sub == "list") {

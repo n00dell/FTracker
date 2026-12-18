@@ -240,6 +240,7 @@ namespace cli {
             }
 
             const auto id = ctx.app.wallets().add(name, fee, makeDefault, type.value_or(pesa::WalletType::Other));
+            ctx.focus.newWallet = id;
             io.out() << "\nAdded wallet '" << name << "' (#" << id << ").\n\n";
             printWalletTable(io, ctx.app.wallets().list(pesa::Date::today()));
             return 0;
@@ -563,6 +564,17 @@ namespace cli {
         if (rest.size() < 2) work.insert(work.begin() + 1, sub); // so the handlers see the word that was chosen
         ArgReader reader(work, 2);
 
+        if (sub == "manage") {
+            const std::string what = chooseSubcommand(io, "Wallet setup", {{"Add a wallet", "add"}, {"Set the default", "default"},
+                                                                           {"Edit a tariff", "edit"}, {"Show a tariff", "show"}});
+            if (what == "edit" || what == "show") return runWallet(ctx, {"wallet", "tariff", what});
+            return runWallet(ctx, {"wallet", what});
+        }
+        if (sub == "move") {
+            const std::string what = chooseSubcommand(io, "Between wallets", {{"Move money", "transfer"}, {"Set a pair's tariff", "link"},
+                                                                              {"See transfers", "transfers"}, {"See pair tariffs", "links"}});
+            return runWallet(ctx, {"wallet", what});
+        }
         if (sub == "list") {
             printWalletTable(io, wallets.list(today));
             return 0;

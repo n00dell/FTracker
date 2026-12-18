@@ -84,6 +84,7 @@ int runCategory(Context& ctx, const Args& args) {
         if (untilText) categories.setExpiry(id, parseDate(*untilText));
         if (budget) categories.setBudget(id, *budget, percent);
 
+        ctx.focus.category = id;
         const auto added = categories.find(id);
         io.out() << "Added category '" << added->name << "' (#" << id << ")"
                  << (untilText ? ", in use until " + *untilText : std::string())

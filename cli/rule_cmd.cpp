@@ -166,6 +166,7 @@ int runRule(Context& ctx, const Args& args) {
                                    .effectiveTo = to, .itemIds = itemIds,
                                    .categoryId = category, .excludedItemIds = excludeIds});
         const auto made = requireRule(ctx, id);
+        ctx.focus.rule = id;
         if (category) {
             io.out() << "Added rule #" << id << ". It follows the category '" << made.categoryName << "' ("
                      << made.items.size() << (made.items.size() == 1 ? " item" : " items")

@@ -4,6 +4,7 @@
 #include <cli/commands.h>
 
 #include <cli/display.h>
+#include <cli/follow_ups.h>
 
 #include <algorithm>
 #include <optional>
@@ -66,29 +67,32 @@ const std::vector<Section>& sections() {
             {"Pay raises and expected income", {"income"}, K::Guided},
             {"Report", {"report"}, K::Read},
             {"Target calculator", {"report", "target"}, K::Read, F::None, Ask::Words,
-             "What to plan: goal 3, fund 1 or an amount (add --deadline <date>)"},
+             "What to plan: goal 3, pot Trip, fund 1 or an amount (add --deadline <date>)"},
         }},
-        {"Savings, wallets & fees", "savings, pot", {"savings", "wallets", "wallet", "fees", "fee", "pots", "pot"}, {
+        {"Savings, wallets & fees", "savings, wallet", {"savings", "wallets", "wallet", "fees", "fee", "pots", "pot"}, {
             {"Savings pots", {"savings"}, K::Read},
             {"Every savings movement", {"savings", "ledger"}, K::Read},
             {"Add to savings", {"savings", "add"}, K::Guided, F::EarnedAndSavings},
+            {"Set money aside", {"savings", "aside"}, K::Guided, F::EarnedAndSavings},
             {"Move savings to earned", {"savings", "move"}, K::Guided, F::EarnedAndSavings},
             {"Pay entries from savings", {"savings", "cover"}, K::Guided, F::EarnedAndSavings,
              Ask::Words, "Entry ids to cover (see 'day' for the ids)"},
-            {"New savings pot", {"savings", "newpot"}, K::Guided, F::EarnedAndSavings},
-            {"Wallets, fees and savings pots", {"pot", "list"}, K::Read},
-            {"Add a wallet, set a fee or the default", {"pot"}, K::Guided},
-            {"Wallets: tariffs, links and transfers", {"wallet"}, K::Guided, F::Earned},
+            {"New or close savings pot", {"savings", "pot"}, K::Guided, F::EarnedAndSavings},
+            {"Wallets & balances", {"wallet", "list"}, K::Read},
+            {"Add wallet, set default, or edit tariff", {"wallet", "manage"}, K::Guided, F::Earned},
+            {"Wallet-to-wallet links & transfers", {"wallet", "move"}, K::Guided, F::Earned},
             {"Tariff presets", {"wallet", "preset", "list"}, K::Read},
-            {"Set money aside", {"savings", "aside"}, K::Guided, F::EarnedAndSavings},
         }},
         {"Goals, funds & debts", "goal, fund, debt", {"goals", "goal", "funds", "fund", "debts", "debt"}, {
             {"Goals still to buy", {"goal", "list"}, K::Read},
             {"Goals you bought", {"goal", "list", "--bought"}, K::Read},
-            {"Add, buy, change or delete a goal", {"goal"}, K::Guided, F::EarnedAndSavings},
-            {"Goal pots: who gets what", {"goal", "waterfall"}, K::Read},
+            {"Add a goal", {"goal", "add"}, K::Guided, F::EarnedAndSavings},
+            {"Goal waterfall & deadlines", {"goal", "waterfall"}, K::Read},
+            {"Set money aside for a goal", {"goal", "fund"}, K::Guided, F::EarnedAndSavings},
+            {"Edit, buy, or delete a goal", {"goal", "manage"}, K::Guided, F::EarnedAndSavings},
             {"Funds you save towards", {"fund", "list"}, K::Read},
-            {"Add, change or delete a fund", {"fund"}, K::Guided},
+            {"Add a fund", {"fund", "add"}, K::Guided},
+            {"Change or delete a fund", {"fund"}, K::Guided},
             {"Debts and the net position", {"debt", "list"}, K::Read},
             {"Add a debt or record a payment", {"debt"}, K::Guided, F::EarnedAndSavings},
             {"Debt payments that are due", {"debt", "due"}, K::Guided, F::EarnedAndSavings},
@@ -103,13 +107,14 @@ const std::vector<Section>& sections() {
             {"Skips: add or remove", {"skip"}, K::Guided},
             {"Wipe untouched past days", {"wipe"}, K::Guided, F::Earned},
         }},
-        {"Log & settings", "log, settings, job, restore", {"log", "settings", "job", "restore"}, {
+        {"Log, backups & settings", "log, backup, settings, restore", {"log", "settings", "job", "restore", "backup", "backups"}, {
             {"What happened (log)", {"log"}, K::Read},
             {"Problems (issues)", {"log", "issues"}, K::Read},
             {"Settings", {"settings"}, K::Read},
             {"Change a setting", {"settings"}, K::Guided, F::None,
              Ask::Words, "Setting and value (for example autocover on, or horizon week)"},
             {"Run the daily posting now", {"job"}, K::Read},
+            {"Backups & CSV export", {"backup"}, K::Guided},
             {"Restore points", {"restore"}, K::Read},
             {"Go back to a restore point", {"restore"}, K::Guided, F::EarnedAndSavings,
              Ask::Words, "Restore point id (see the list)"},
@@ -167,11 +172,11 @@ void printSection(Console& io, const Section& section) {
 
 // ---------------- reading what the person typed ----------------
 
-enum class MenuKey { Enter, Refresh, Back, Quit, Number, Command };
+enum class MenuKey { Enter, Refresh, Back, Quit, Number, Letter, Command };
 
 struct Input {
     MenuKey key = MenuKey::Enter;
-    std::size_t number = 0;     // for MenuKey::Number
+    std::size_t number = 0;     // for MenuKey::Number, and the position of a MenuKey::Letter
     Args words;                 // for MenuKey::Command
 };
 
@@ -192,6 +197,9 @@ Input readInput(Console& io, const std::string& prompt) {
         input.key = MenuKey::Back;
     } else if (lower == "r") {
         input.key = MenuKey::Refresh;
+    } else if (lower.size() == 1 && lower[0] >= 'a' && lower[0] <= 'h') {
+        input.key = MenuKey::Letter;                 // a "Next" shortcut (q and r are taken above)
+        input.number = static_cast<std::size_t>(lower[0] - 'a');
     } else if (const auto number = parseInt(*line)) {
         input.key = MenuKey::Number;
         input.number = *number < 0 ? 0 : static_cast<std::size_t>(*number);
@@ -219,10 +227,12 @@ bool isReadOnly(const Args& words) {
     const std::string sub = (words.size() > 1 && !words[1].starts_with("--")) ? words[1] : std::string();
 
     if (command == "day" || command == "status" || command == "report" || command == "log" || command == "job" || command == "help") return true;
-    if (command == "savings") return sub.empty() || sub == "show" || sub == "ledger";
+    if (command == "savings") return sub.empty() || sub == "show" || sub == "ledger" || sub == "asides";
     if (command == "catalog" || command == "settings") return sub.empty() || sub == "show";
     if (command == "restore") return words.size() == 1;
-    if (command == "goal" && sub == "due") return true;
+    if (command == "wallet") return sub == "list" || sub == "links" || sub == "transfers";
+    if (command == "backup") return sub == "list";
+    if (command == "goal" && (sub == "due" || sub == "waterfall")) return true;
     if (command == "goal" || command == "fund" || command == "debt" || command == "rule" || command == "skip" ||
         command == "period" || command == "income" || command == "pot" || command == "category" || command == "item") {
         return sub == "list" || sub == "preview" || sub == "history";
@@ -230,49 +240,33 @@ bool isReadOnly(const Args& words) {
     return false;
 }
 
-// Runs a command the person typed. "menu" inside the menu would nest menus, so it is refused politely.
-bool runTyped(Context& ctx, const Args& words) {
-    if (words[0] == "menu") {
-        ctx.io.out() << "You are already in the menu.\n";
-        return false;
-    }
-    runGuarded(ctx, words);       // prints its own errors and "Cancelled."
-    return true;
+// The key figure that matters after a change made through a "Next" shortcut.
+Figure figureFor(const Args& words) {
+    const std::string& command = words[0];
+    if (command == "entry" || command == "income" || command == "wallet") return Figure::Earned;
+    if (command == "savings" || command == "goal" || command == "paid" || command == "debt") return Figure::EarnedAndSavings;
+    return Figure::None;
 }
 
 constexpr const char* kPausePrompt = "[Enter] menu \xC2\xB7 [r] refresh \xC2\xB7 [<] back \xC2\xB7 [q] leave menu (or type a command): ";
 
-// The single line shown after a readout, instead of reprinting the menu on top of it.
-Next afterReadout(Context& ctx, Args words) {
-    auto& io = ctx.io;
-    while (true) {
-        const Input input = readInput(io, kPausePrompt);
-        switch (input.key) {
-            case MenuKey::Enter: return Next::Stay;
-            case MenuKey::Back: return Next::Up;
-            case MenuKey::Quit: return Next::Leave;
-            case MenuKey::Refresh:
-                if (isReadOnly(words)) runGuarded(ctx, words);
-                else io.out() << "Nothing to refresh: that command changed something.\n";
-                break;
-            case MenuKey::Number:
-                io.out() << "Press Enter for the menu, or type a command.\n";
-                break;
-            case MenuKey::Command:
-                if (runTyped(ctx, input.words)) words = input.words;     // "r" now repeats this one
-                break;
-        }
+using Shortcuts = std::vector<FollowUp>;
+
+void printShortcuts(Console& io, const Shortcuts& next) {
+    if (next.empty()) return;
+    io.out() << paintText("Next (type the letter):", Style::Bold, io.color()) << "\n";
+    for (std::size_t i = 0; i < next.size(); ++i) {
+        io.out() << "  " << static_cast<char>('a' + i) << ") " << next[i].label << "\n";
     }
 }
 
-// The command to run, with the answer to the item's extra question added. Empty = the question was cancelled.
-std::optional<Args> resolve(Context& ctx, const Action& action) {
-    Args words = action.command;
+// Asks the one extra question a command may need. Empty = the question was cancelled.
+std::optional<Args> resolve(Context& ctx, Args words, Ask ask, const std::string& label) {
     try {
-        if (action.ask == Ask::Day) {
-            words.push_back(ctx.io.askDate(action.askLabel, pesa::Date::today()).toString());
-        } else if (action.ask == Ask::Words) {
-            for (std::string& word : splitLine(ctx.io.askText(action.askLabel))) words.push_back(std::move(word));
+        if (ask == Ask::Day) {
+            words.push_back(ctx.io.askDate(label, pesa::Date::today()).toString());
+        } else if (ask == Ask::Words) {
+            for (std::string& word : splitLine(ctx.io.askText(label))) words.push_back(std::move(word));
         }
     } catch (const Cancelled&) {
         ctx.io.out() << "Cancelled.\n\n";
@@ -296,25 +290,91 @@ void printFigure(Context& ctx, Figure figure) {
     out << "\n";
 }
 
-Next runAction(Context& ctx, const Action& action) {
-    const auto words = resolve(ctx, action);
-    if (!words) return Next::Stay;
+// Runs a command and follows the person through the shortcuts that come after it.
+//   pauses = true:  something to read, so wait at the pause prompt.
+//   pauses = false: a change, so go back to the menu; `next` carries the shortcuts to show under it.
+Next drive(Context& ctx, Args words, bool pauses, Figure figure, Shortcuts& next) {
+    auto& io = ctx.io;
+    while (true) {
+        ctx.focus = {};
+        const bool ok = runGuarded(ctx, words) == 0;   // prints its own errors and "Cancelled."
+        next = ok ? followUps(ctx, words) : Shortcuts{};
+        if (!pauses) {
+            if (ok) printFigure(ctx, figure);
+            io.out() << "\n";
+            return Next::Stay;
+        }
 
-    const int result = runGuarded(ctx, *words);
-    if (action.kind == ActionKind::Read) return afterReadout(ctx, *words);
-
-    if (result == 0) printFigure(ctx, action.figure);
-    ctx.io.out() << "\n";
-    return Next::Stay;
+        // The pause after a readout: stay here until the person picks where to go.
+        bool chosen = false;
+        while (!chosen) {
+            printShortcuts(io, next);
+            const Input input = readInput(io, kPausePrompt);
+            switch (input.key) {
+                case MenuKey::Enter: next.clear(); return Next::Stay;
+                case MenuKey::Back: next.clear(); return Next::Up;
+                case MenuKey::Quit: return Next::Leave;
+                case MenuKey::Refresh:
+                    if (isReadOnly(words)) runGuarded(ctx, words);
+                    else io.out() << "Nothing to refresh: that command changed something.\n";
+                    break;
+                case MenuKey::Number:
+                    io.out() << "Press Enter for the menu, or type a command.\n";
+                    break;
+                case MenuKey::Letter:
+                    if (input.number >= next.size()) {
+                        io.out() << "There is no shortcut with that letter.\n";
+                    } else {
+                        const FollowUp pick = next[input.number];
+                        const auto resolved = resolve(ctx, pick.command, pick.asksDay ? Ask::Day : Ask::Nothing, "Which day");
+                        if (!resolved) break;
+                        words = *resolved;
+                        pauses = isReadOnly(words);
+                        figure = figureFor(words);
+                        chosen = true;
+                    }
+                    break;
+                case MenuKey::Command:
+                    if (input.words[0] == "menu") {
+                        io.out() << "You are already in the menu.\n";
+                        break;
+                    }
+                    words = input.words;               // "r" now repeats this one
+                    pauses = true;
+                    chosen = true;
+                    break;
+            }
+        }
+    }
 }
 
-Next runSection(Context& ctx, const Section& section) {
+// What both menu levels do with a shortcut letter or a typed command.
+Next fromMenu(Context& ctx, const Input& input, Shortcuts& next) {
+    if (input.key == MenuKey::Letter) {
+        if (input.number >= next.size()) {
+            ctx.io.out() << "There is no shortcut with that letter.\n";
+            return Next::Stay;
+        }
+        const FollowUp pick = next[input.number];
+        const auto words = resolve(ctx, pick.command, pick.asksDay ? Ask::Day : Ask::Nothing, "Which day");
+        if (!words) return Next::Stay;
+        return drive(ctx, *words, isReadOnly(*words), figureFor(*words), next);
+    }
+    if (input.words[0] == "menu") {                    // "menu" inside the menu would nest menus
+        ctx.io.out() << "You are already in the menu.\n";
+        return Next::Stay;
+    }
+    return drive(ctx, input.words, true, Figure::None, next);
+}
+
+Next runSection(Context& ctx, const Section& section, Shortcuts& next) {
     auto& io = ctx.io;
     while (true) {
         printSection(io, section);
+        printShortcuts(io, next);
         const Input input = readInput(io, "Choose a number (< back, q leave, or type a command): ");
 
-        Next next = Next::Stay;
+        Next go = Next::Stay;
         switch (input.key) {
             case MenuKey::Quit: return Next::Leave;
             case MenuKey::Back: return Next::Up;
@@ -325,14 +385,19 @@ Next runSection(Context& ctx, const Section& section) {
                 if (input.number < 1 || input.number > section.actions.size()) {
                     io.out() << "Please enter a number from 1 to " << section.actions.size() << ".\n";
                 } else {
-                    next = runAction(ctx, section.actions[input.number - 1]);
+                    const Action& action = section.actions[input.number - 1];
+                    next.clear();
+                    if (const auto words = resolve(ctx, action.command, action.ask, action.askLabel)) {
+                        go = drive(ctx, *words, action.kind == ActionKind::Read, action.figure, next);
+                    }
                 }
                 break;
+            case MenuKey::Letter:
             case MenuKey::Command:
-                if (runTyped(ctx, input.words)) next = afterReadout(ctx, input.words);
+                go = fromMenu(ctx, input, next);
                 break;
         }
-        if (next != Next::Stay) return next;
+        if (go != Next::Stay) return go;
     }
 }
 
@@ -345,14 +410,16 @@ int runMenu(Context& ctx, const Args& args) {
     }
     auto& io = ctx.io;
 
+    Shortcuts next;
     if (args.size() == 2) {                           // menu savings: straight to one group
-        runSection(ctx, requireSection(args[1]));     // Up and Leave both just end the menu here
+        runSection(ctx, requireSection(args[1]), next);   // Up and Leave both just end the menu here
         return 0;
     }
 
     const auto& all = sections();
     while (true) {
         printTop(io);
+        printShortcuts(io, next);
         const Input input = readInput(io, "Choose a number (q leave, or type a command): ");
         switch (input.key) {
             case MenuKey::Quit:
@@ -364,12 +431,15 @@ int runMenu(Context& ctx, const Args& args) {
             case MenuKey::Number:
                 if (input.number < 1 || input.number > all.size()) {
                     io.out() << "Please enter a number from 1 to " << all.size() << ".\n";
-                } else if (runSection(ctx, all[input.number - 1]) == Next::Leave) {
-                    return 0;
+                } else {
+                    next.clear();
+                    if (runSection(ctx, all[input.number - 1], next) == Next::Leave) return 0;
+                    next.clear();
                 }
                 break;
+            case MenuKey::Letter:
             case MenuKey::Command:
-                if (runTyped(ctx, input.words) && afterReadout(ctx, input.words) != Next::Stay) return 0;
+                if (fromMenu(ctx, input, next) != Next::Stay) return 0;
                 break;
         }
     }

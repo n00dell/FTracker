@@ -7,10 +7,23 @@
 #include <pesa/pesa.h>
 
 namespace cli {
+    // What the last command touched, so the menu can suggest what to do next.
+    struct Focus {
+        std::optional<pesa::Date> date;
+        std::optional<pesa::PotId> pot;       // a savings pot
+        std::optional<pesa::PotId> newWallet;
+        std::optional<pesa::GoalId> goal;
+        std::optional<pesa::FundId> fund;
+        std::optional<pesa::CategoryId> category;
+        std::optional<pesa::ItemId> item;
+        std::optional<pesa::RuleId> rule;
+    };
+
     // What every command needs: the app to talk to and the console to talk through.
     struct Context {
         pesa::Pesa &app;
         Console &io;
+        Focus focus{};
     };
 
     void printUsage(Console &io);

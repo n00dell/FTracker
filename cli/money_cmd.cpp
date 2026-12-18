@@ -79,6 +79,7 @@ namespace cli {
 
             if (home && *home != savings.findPot(*pot)->walletId) savings.setPotWallet(*pot, *home);
             printSetAsideResult(io, savings.setAside(today, *pot, *amount, source, fee));
+            ctx.focus.pot = pot;
             io.out() << "\n";
             printPots(io, savings.pots());
             autoCoverAfterChange(ctx);
@@ -215,6 +216,10 @@ namespace cli {
         const auto feeText = takeOption(rest, "--fee");
         const std::string sub = rest.size() >= 2 ? rest[1] : "show";
 
+        if (sub == "pot") { // one menu item for both
+            const std::string what = chooseSubcommand(io, "Savings pots", {{"New pot", "newpot"}, {"Close a pot", "close"}});
+            return runSavings(ctx, {"savings", what});
+        }
         if (sub == "show") {
             printPots(io, savings.pots(all));
             return 0;
@@ -282,6 +287,7 @@ namespace cli {
             runSteps(steps);
 
             const auto id = savings.addPot(name, *kind, wallet);
+            ctx.focus.pot = id;
             io.out() << "Added pot #" << id << ".\n\n";
             printPots(io, savings.pots());
             return 0;

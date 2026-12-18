@@ -7,6 +7,8 @@
 
 #include <cli/display.h>
 
+#include <algorithm>
+
 namespace cli {
     int runReport(Context &ctx, const Args &args) {
         auto &io = ctx.io;
@@ -37,6 +39,23 @@ namespace cli {
             const std::string word = toLower(*what);
             if (word == "goal") {
                 plan = reports.planGoal(parseId(reader.next().value_or(""), "goal"), today, deadline, floor);
+            } else if (word == "pot") {
+                // Everything the open goals in this pot cost, against what the pot already holds.
+                const auto name = reader.rest();
+                if (!name) throw pesa::Error("Say which pot, for example: report target pot Trip");
+                std::optional<pesa::PotId> id = parseInt(*name);
+                for (const auto &p: ctx.app.savings().pots()) {
+                    if (toLower(p.name) == toLower(*name)) id = p.id;
+                }
+                if (!id) throw pesa::Error("No pot named '" + *name + "'.");
+                const auto view = ctx.app.goals().waterfall(*id, today);
+                if (view.goals.empty()) throw pesa::Error("'" + view.pot.name + "' has no open goals to add up.");
+                pesa::TargetInput input{.label = view.pot.name, .target = 0,
+                                        .saved = std::max<pesa::Money>(view.pot.balance, 0),
+                                        .deadline = deadline ? deadline : view.earliestExpiry,
+                                        .essentialsFloorMonthly = floor};
+                for (const auto &entry: view.goals) input.target += entry.goal.amount;
+                plan = reports.planTarget(input, today);
             } else if (word == "fund") {
                 plan = reports.planFund(parseId(reader.next().value_or(""), "fund"), today, deadline, floor);
             } else {

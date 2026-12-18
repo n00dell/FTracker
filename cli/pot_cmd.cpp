@@ -114,13 +114,14 @@ namespace cli {
             if (savings) {
                 if (fee || makeDefault) throw pesa::Error("Fees and a default apply to earned wallets. A savings pot has neither.");
                 const auto kind = locked ? pesa::PotKind::Locked : tied ? pesa::PotKind::Tied : pesa::PotKind::Open;
-                ctx.app.savings().addPot(name, kind);
+                ctx.focus.pot = ctx.app.savings().addPot(name, kind);
                 io.out() << "Added savings pot '" << name << "'.\n\n";
                 printPots(io, ctx.app.savings().pots());
                 return 0;
             }
             if (locked || tied) throw pesa::Error("--locked and --tied are for savings pots. Add --savings.");
             const auto id = wallets.add(name, chosenFee.value_or(pesa::FeeSchedule{}), asDefault);
+            ctx.focus.newWallet = id;
             io.out() << "Added wallet '" << name << "' (#" << id << ").\n\n";
             printWallets(io, wallets.list(today));
             return 0;

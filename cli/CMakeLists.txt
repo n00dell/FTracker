@@ -30,6 +30,10 @@ add_library(pesa_cli_lib STATIC
         wallet_cmd.cpp
         report_cmd.cpp
         display_reports.cpp
+        follow_ups.cpp
+        wizard.cpp
+        include/cli/follow_ups.h
+        include/cli/wizard.h
 )
 target_include_directories(pesa_cli_lib PUBLIC include)
 target_link_libraries(pesa_cli_lib PUBLIC pesa_core)

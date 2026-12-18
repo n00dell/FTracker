@@ -348,11 +348,11 @@ TEST_CASE("entry add and oneoff take --pot, show the fee, and entry pot moves it
 }
 
 TEST_CASE("a guided entry never asks which wallet: it uses the default wallet and its tariff") {
-    Session one("today\nLunch\n250\n1\n");                                    // date, name, amount, earned
+    Session one("today\nLunch\n250\n\n");                                    // date, name, amount, earned
     CHECK(one.run("entry oneoff") == 0);
     CHECK_FALSE(contains(one.output(), "which wallet"));
 
-    Session two("today\nLunch\n250\n1\n");                                    // the same answers, with two wallets
+    Session two("today\nLunch\n250\n\n");                                    // the same answers, with two wallets
     two.run("pot add M-Pesa --preset mpesa --default");
     two.out.str("");
     CHECK(two.run("entry oneoff") == 0);
